@@ -18,6 +18,7 @@ import cn.readpad.touchdemo.core.TouchPoint;
  * 拼音闯关：列表页 → 闯关（10 个字）→ 通关结算。
  * 页面全部由 PinyinGameView 自绘（支持 HID 雷达点触 + 系统触摸），
  * 复用 GameAudio 的音效（开始 / 答对 / 答错 / 通关）。
+ * 背景音乐在开始闯关时起播、回到列表或通关时停止；中途退到后台暂停、回来恢复。
  */
 public class PinyinActivity extends Activity
         implements HidInputReader.Callback, PinyinGameView.Listener, PinyinGameView.Navigator {
@@ -26,6 +27,7 @@ public class PinyinActivity extends Activity
     private HidInputReader reader;
     private BroadcastReceiver debugReceiver;
     private GameAudio audio;
+    private boolean bgmOn;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -47,20 +49,35 @@ public class PinyinActivity extends Activity
 
     private void showList() {
         view.showList();
+        bgmOn = false;
         if (audio != null) {
             audio.stopBgm();
         }
     }
 
-    private void startGame() {
-        view.startGame();
+    private void startBgm() {
+        bgmOn = true;
         if (audio != null) {
-            audio.playStart();
             audio.startBgm();
         }
     }
 
+    private void stopBgm() {
+        bgmOn = false;
+        if (audio != null) {
+            audio.stopBgm();
+        }
+    }
+
     // ---------------- PinyinGameView.Listener ----------------
+
+    @Override
+    public void onGameStart() {
+        if (audio != null) {
+            audio.playStart();
+        }
+        startBgm();
+    }
 
     @Override
     public void onHit() {
@@ -78,8 +95,8 @@ public class PinyinActivity extends Activity
 
     @Override
     public void onAllClear(int score) {
+        stopBgm();
         if (audio != null) {
-            audio.stopBgm();
             audio.playOver();
         }
     }
@@ -137,9 +154,9 @@ public class PinyinActivity extends Activity
         if (audio != null) {
             audio.resume();
         }
-        // 从后台回来时，如果还在游戏页则恢复背景音乐
-        if (view != null && view.getPage() == PinyinGameView.PAGE_GAME && audio != null) {
-            audio.startBgm();
+        // 从后台回来：对局中恢复背景音乐；结算页保持安静
+        if (view != null && view.getPage() == PinyinGameView.PAGE_GAME && bgmOn) {
+            startBgm();
         }
     }
 

@@ -51,6 +51,8 @@ public class PinyinGameView extends View {
     private static final int COL_BLUE = 0xFF4FC3F7;
 
     public interface Listener {
+        void onGameStart();
+
         void onHit();
 
         void onMiss();
@@ -159,6 +161,7 @@ public class PinyinGameView extends View {
     private final Map<Long, Long> activeTouches = new HashMap<>();
 
     private Listener listener;
+    private boolean gameCompleted = false;
     private int page = PAGE_LIST;
     private int level = 0;
     private int score = 0;
@@ -232,6 +235,7 @@ public class PinyinGameView extends View {
     /** 进入列表页（“开始闯关”页）。 */
     public void showList() {
         running = false;
+        gameCompleted = false;
         page = PAGE_LIST;
         fxList.clear();
         activeTouches.clear();
@@ -253,10 +257,14 @@ public class PinyinGameView extends View {
         freshTouchKeys.clear();
         lastTapAt = -10000;
         running = true;
+        gameCompleted = false;
         page = PAGE_GAME;
         loadLevel();
         handler.removeCallbacks(tick);
         handler.post(tick);
+        if (listener != null) {
+            listener.onGameStart();
+        }
     }
 
     private void advanceLevel() {
@@ -343,12 +351,18 @@ public class PinyinGameView extends View {
 
     private void finishAll() {
         running = false;
+        gameCompleted = true;
         page = PAGE_DONE;
         handler.removeCallbacks(tick);
         invalidate();
         if (listener != null) {
             listener.onAllClear(score);
         }
+    }
+
+    /** 游戏是否已有成绩可以展示（用于应用退到后台再回来时恢复页面与音效）。 */
+    public boolean isGameLive() {
+        return running || gameCompleted;
     }
 
     private void onSubmit() {
@@ -549,7 +563,11 @@ public class PinyinGameView extends View {
             if (againRect.contains(x, y)) {
                 startGame();
             } else if (listRect.contains(x, y)) {
-                showList();
+                if (listener instanceof Navigator) {
+                    ((Navigator) listener).onBackToList();
+                } else {
+                    showList();
+                }
             }
             return;
         }
