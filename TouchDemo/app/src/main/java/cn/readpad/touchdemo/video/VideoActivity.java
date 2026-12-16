@@ -11,18 +11,21 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -33,7 +36,8 @@ import cn.readpad.touchdemo.core.TouchPoint;
 
 /**
  * 视频控制模块：最简本地播放器（MediaPlayer + SurfaceView），
- * 通过 HID 触点在屏幕各边缘热区控制 快退/快进/暂停/播放/音量±，遥控器可兜底。
+ * 上方视频区域 + 下方一行操作按钮（快退 / 播放暂停 / 快进 / 音量- / 音量+）。
+ * 按钮既可用遥控器焦点操作，也可用雷达 HID 触点直接点按（按住可连发）。
  */
 public class VideoActivity extends Activity implements HidInputReader.Callback, SurfaceHolder.Callback {
     private static final String TAG = "TouchDemo";
@@ -42,34 +46,37 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
     private static final long HOLD_DELAY_MS = 400;
     private static final long HOLD_REPEAT_MS = 350;
 
-    private static final int ZONE_NONE = 0;
-    private static final int ZONE_REWIND = 1;
-    private static final int ZONE_FORWARD = 2;
-    private static final int ZONE_PAUSE = 3;
-    private static final int ZONE_PLAY = 4;
-    private static final int ZONE_VOL_MINUS = 5;
-    private static final int ZONE_VOL_PLUS = 6;
-    private static final int ZONE_CENTER = 7;
+    private static final int ACT_REWIND = 1;
+    private static final int ACT_PLAY_PAUSE = 2;
+    private static final int ACT_FORWARD = 3;
+    private static final int ACT_VOL_MINUS = 4;
+    private static final int ACT_VOL_PLUS = 5;
 
-    private static final class Hold {
-        int zone;
+    private static final class Ctrl {
+        View view;
+        TextView label;
+        int action;
+        boolean held;
         long downAt;
         long lastRepeatAt;
     }
 
+    private LinearLayout root;
     private SurfaceView surfaceView;
     private VideoOverlayView overlay;
     private MediaPlayer player;
     private AudioManager audioManager;
     private boolean surfaceReady;
     private boolean prepared;
-    private boolean released = true;
     private int durationMs;
+
+    private final List<Ctrl> ctrls = new ArrayList<>();
+    private final Ctrl[] ctrlByAction = new Ctrl[6];
 
     private HidInputReader reader;
     private BroadcastReceiver debugReceiver;
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Map<Long, Hold> holds = new HashMap<>();
+    private final Map<Long, Ctrl> activeHolds = new HashMap<>();
 
     private long lastFrameCount;
     private long lastStatsTime;
@@ -86,24 +93,79 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
 
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
+
+        FrameLayout videoArea = new FrameLayout(this);
+        videoArea.setBackgroundColor(Color.BLACK);
 
         surfaceView = new SurfaceView(this);
         surfaceView.getHolder().addCallback(this);
-        root.addView(surfaceView, new FrameLayout.LayoutParams(
+        videoArea.addView(surfaceView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         overlay = new VideoOverlayView(this);
-        root.addView(overlay, new FrameLayout.LayoutParams(
+        videoArea.addView(overlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        root.addView(videoArea, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(buildControlBar(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         setContentView(root);
+
+        Ctrl play = ctrlByAction[ACT_PLAY_PAUSE];
+        if (play != null) {
+            play.view.requestFocus();
+        }
 
         reader = new HidrawAutoReader(this);
         DebugInject.setReader(reader);
         debugReceiver = DebugInject.register(this, handler);
         handler.post(tick);
+    }
+
+    private LinearLayout buildControlBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER);
+        bar.setBackgroundColor(0xFF121B24);
+        bar.setPadding(dp(12), dp(8), dp(12), dp(8));
+
+        addCtrl(bar, "◀◀ 快退 10s", ACT_REWIND);
+        addCtrl(bar, "▶ 播放", ACT_PLAY_PAUSE);
+        addCtrl(bar, "快进 10s ▶▶", ACT_FORWARD);
+        addCtrl(bar, "音量 -", ACT_VOL_MINUS);
+        addCtrl(bar, "音量 +", ACT_VOL_PLUS);
+        return bar;
+    }
+
+    /** 普通尺寸的操作按钮：可获焦（遥控器 OK 触发），不响应系统触摸点击（避免与雷达合成触摸重复触发）。 */
+    private Ctrl addCtrl(LinearLayout bar, String text, int action) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        tv.setGravity(Gravity.CENTER);
+        tv.setBackgroundResource(cn.readpad.touchdemo.R.drawable.btn_bg);
+        tv.setPadding(dp(20), dp(9), dp(20), dp(9));
+        tv.setFocusable(true);
+        tv.setClickable(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(7);
+        lp.rightMargin = dp(7);
+        bar.addView(tv, lp);
+        Ctrl c = new Ctrl();
+        c.view = tv;
+        c.label = tv;
+        c.action = action;
+        ctrls.add(c);
+        ctrlByAction[action] = c;
+        return c;
     }
 
     @Override
@@ -123,6 +185,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         if (reader != null) {
             reader.stop();
         }
+        clearHolds();
         releasePlayer();
         super.onStop();
     }
@@ -247,6 +310,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
                     overlay.setPosition(0, durationMs);
                     overlay.setVolume(audioManager.getStreamVolume(AudioManager.STREAM_MUSIC),
                             audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                    updatePlayLabel();
                 }
             });
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
@@ -255,6 +319,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
                     // looping=true 时一般不会走到这里
                     m.start();
                     overlay.setState(true);
+                    updatePlayLabel();
                 }
             });
             mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
@@ -267,7 +332,6 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             });
             mp.prepareAsync();
             player = mp;
-            released = false;
         } catch (Exception e) {
             Log.w(TAG, "player open failed", e);
             overlay.setError("视频无法播放：" + e.getMessage());
@@ -284,7 +348,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             }
             player = null;
         }
-        released = true;
+        updatePlayLabel();
     }
 
     // ---------------- 控制动作 ----------------
@@ -294,6 +358,17 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             return player != null && prepared && player.isPlaying();
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    private void updatePlayLabel() {
+        Ctrl c = ctrlByAction[ACT_PLAY_PAUSE];
+        if (c == null) {
+            return;
+        }
+        String want = isPlaying() ? "❚❚ 暂停" : "▶ 播放";
+        if (!want.contentEquals(c.label.getText())) {
+            c.label.setText(want);
         }
     }
 
@@ -318,6 +393,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
 
     private void setPlaying(boolean play, boolean withToast) {
         if (player == null || !prepared) {
+            updatePlayLabel();
             return;
         }
         try {
@@ -341,74 +417,62 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         } catch (Exception e) {
             Log.w(TAG, "setPlaying failed", e);
         }
+        updatePlayLabel();
     }
 
-    private void adjustVolume(int delta) {
+    private void adjustVolume(int delta, boolean withToast) {
         int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         if (delta > 0) {
             audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     AudioManager.ADJUST_RAISE, 0);
-            overlay.showToast("音量 +");
+            if (withToast) {
+                overlay.showToast("音量 +");
+            }
         } else {
             audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     AudioManager.ADJUST_LOWER, 0);
-            overlay.showToast("音量 -");
+            if (withToast) {
+                overlay.showToast("音量 -");
+            }
         }
         int now = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
         overlay.setVolume(now, max);
         Log.i(TAG, "volume=" + now + "/" + max);
     }
 
-    private void applyZone(int zone, boolean withToast) {
-        switch (zone) {
-            case ZONE_REWIND:
+    private void performAction(int action, boolean withToast) {
+        switch (action) {
+            case ACT_REWIND:
                 seekBy(-SEEK_STEP_MS, withToast);
                 break;
-            case ZONE_FORWARD:
+            case ACT_FORWARD:
                 seekBy(SEEK_STEP_MS, withToast);
                 break;
-            case ZONE_PAUSE:
-                setPlaying(false, withToast);
+            case ACT_PLAY_PAUSE:
+                setPlaying(!isPlaying(), true);
                 break;
-            case ZONE_PLAY:
-                setPlaying(true, withToast);
+            case ACT_VOL_MINUS:
+                adjustVolume(-1, withToast);
                 break;
-            case ZONE_VOL_MINUS:
-                adjustVolume(-1);
-                break;
-            case ZONE_VOL_PLUS:
-                adjustVolume(1);
-                break;
-            case ZONE_CENTER:
-                if (withToast) {
-                    overlay.setZoneHintsVisible(!overlay.isZoneHintsVisible());
-                    overlay.setZoneLabels();
-                }
+            case ACT_VOL_PLUS:
+                adjustVolume(1, withToast);
                 break;
             default:
                 break;
         }
     }
 
-    private static boolean repeatable(int zone) {
-        return zone == ZONE_REWIND || zone == ZONE_FORWARD
-                || zone == ZONE_VOL_MINUS || zone == ZONE_VOL_PLUS;
+    private static boolean repeatable(int action) {
+        return action == ACT_REWIND || action == ACT_FORWARD
+                || action == ACT_VOL_MINUS || action == ACT_VOL_PLUS;
     }
 
-    private static int zoneOf(float nx, float ny) {
-        if (nx < 0.10f) {
-            return ZONE_REWIND;
+    private void clearHolds() {
+        for (Ctrl c : activeHolds.values()) {
+            c.held = false;
+            c.view.setPressed(false);
         }
-        if (nx > 0.90f) {
-            return ZONE_FORWARD;
-        }
-        if (ny < 0.10f) {
-            return nx < 0.5f ? ZONE_VOL_MINUS : ZONE_VOL_PLUS;
-        }
-        if (ny > 0.90f) {
-            return nx < 0.5f ? ZONE_PAUSE : ZONE_PLAY;
-        }
-        return ZONE_CENTER;
+        activeHolds.clear();
     }
 
     /** 定时刷新进度、处理按住连发。 */
@@ -429,16 +493,15 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
                     overlay.setState(false);
                 }
             }
+            updatePlayLabel();
             // 按住连发
-            Iterator<Map.Entry<Long, Hold>> it = holds.entrySet().iterator();
-            while (it.hasNext()) {
-                Hold hd = it.next().getValue();
-                if (!repeatable(hd.zone)) {
+            for (Ctrl c : new ArrayList<>(activeHolds.values())) {
+                if (!c.held || !repeatable(c.action)) {
                     continue;
                 }
-                if (now - hd.downAt >= HOLD_DELAY_MS && now - hd.lastRepeatAt >= HOLD_REPEAT_MS) {
-                    hd.lastRepeatAt = now;
-                    applyZone(hd.zone, false);
+                if (now - c.downAt >= HOLD_DELAY_MS && now - c.lastRepeatAt >= HOLD_REPEAT_MS) {
+                    c.lastRepeatAt = now;
+                    performAction(c.action, false);
                 }
             }
             // fps 统计
@@ -458,7 +521,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         }
     };
 
-    // ---------------- HID 触点 → 热区 ----------------
+    // ---------------- HID 触点 → 按钮 ----------------
 
     @Override
     public void onTouchPoint(final int sourceId, final TouchPoint point) {
@@ -470,27 +533,57 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         });
     }
 
+    private Ctrl hitTest(float x, float y) {
+        int[] rootLoc = new int[2];
+        root.getLocationInWindow(rootLoc);
+        int[] loc = new int[2];
+        for (Ctrl c : ctrls) {
+            c.view.getLocationInWindow(loc);
+            float left = loc[0] - rootLoc[0];
+            float top = loc[1] - rootLoc[1];
+            float right = left + c.view.getWidth();
+            float bottom = top + c.view.getHeight();
+            if (x >= left && x <= right && y >= top && y <= bottom) {
+                return c;
+            }
+        }
+        return null;
+    }
+
     private void handlePoint(TouchPoint p) {
         long key = p.strokeKey();
         if (p.state == 0) {
-            holds.remove(key);
+            Ctrl c = activeHolds.remove(key);
+            if (c != null) {
+                c.held = false;
+                c.view.setPressed(false);
+            }
             return;
         }
-        Hold hd = holds.get(key);
-        if (hd != null) {
+        if (activeHolds.containsKey(key)) {
             return; // 持续 DOWN 的后续点不重复触发
         }
         float nx = Math.max(0f, Math.min(1f, p.rawX / (float) RAW_MAX));
         float ny = Math.max(0f, Math.min(1f, p.rawY / (float) RAW_MAX));
-        int zone = zoneOf(nx, ny);
+        int w = root.getWidth();
+        int h = root.getHeight();
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        Ctrl hit = hitTest(nx * w, ny * h);
+        if (hit == null) {
+            Log.i(TAG, "touch outside buttons nx=" + nx + " ny=" + ny);
+            return;
+        }
         long now = SystemClock.elapsedRealtime();
-        hd = new Hold();
-        hd.zone = zone;
-        hd.downAt = now;
-        hd.lastRepeatAt = now;
-        holds.put(key, hd);
-        Log.i(TAG, "zone=" + zone + " nx=" + nx + " ny=" + ny);
-        applyZone(zone, true);
+        hit.held = true;
+        hit.downAt = now;
+        hit.lastRepeatAt = now;
+        hit.view.setPressed(true);
+        hit.view.requestFocus();
+        activeHolds.put(key, hit);
+        Log.i(TAG, "btn action=" + hit.action + " nx=" + nx + " ny=" + ny);
+        performAction(hit.action, true);
     }
 
     @Override
@@ -499,14 +592,26 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
 
     @Override
     public void onSourceRemoved(int sourceId) {
-        holds.clear();
+        clearHolds();
     }
 
     @Override
     public void onStatus(String status) {
     }
 
-    // ---------------- 遥控器兜底 ----------------
+    // ---------------- 遥控器 / 按键 ----------------
+
+    private Ctrl ctrlOf(View v) {
+        if (v == null) {
+            return null;
+        }
+        for (Ctrl c : ctrls) {
+            if (c.view == v) {
+                return c;
+            }
+        }
+        return null;
+    }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
@@ -515,30 +620,38 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
                 finish();
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_ENTER: {
                 if (event.getRepeatCount() == 0) {
-                    setPlaying(!isPlaying(), true);
+                    Ctrl c = ctrlOf(getCurrentFocus());
+                    if (c != null) {
+                        performAction(c.action, true);
+                    } else {
+                        performAction(ACT_PLAY_PAUSE, true);
+                    }
                 }
                 return true;
-            case KeyEvent.KEYCODE_DPAD_LEFT:
+            }
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                if (event.getRepeatCount() == 0) {
+                    performAction(ACT_PLAY_PAUSE, true);
+                }
+                return true;
             case KeyEvent.KEYCODE_MEDIA_REWIND:
-                seekBy(-SEEK_STEP_MS, true);
+                performAction(ACT_REWIND, true);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                seekBy(SEEK_STEP_MS, true);
+                performAction(ACT_FORWARD, true);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_UP:
-                adjustVolume(1);
+            case KeyEvent.KEYCODE_VOLUME_UP:
+                performAction(ACT_VOL_PLUS, true);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                adjustVolume(-1);
+            case KeyEvent.KEYCODE_VOLUME_DOWN:
+                performAction(ACT_VOL_MINUS, true);
                 return true;
             case KeyEvent.KEYCODE_MENU:
-                overlay.setZoneHintsVisible(!overlay.isZoneHintsVisible());
                 return true;
             default:
+                // 方向键交给系统做焦点切换
                 return super.onKeyDown(keyCode, event);
         }
     }
@@ -552,5 +665,9 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

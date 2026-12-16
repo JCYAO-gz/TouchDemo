@@ -10,14 +10,13 @@ import android.view.View;
 import java.util.Locale;
 
 /**
- * 视频控制层：叠加在 SurfaceView 之上，绘制热区提示、进度条、播放状态、音量条与动作提示。
- * 不接收任何系统触摸事件（由 Activity 的 HID 触点驱动）。
+ * 视频控制层：叠加在 SurfaceView 之上，绘制进度条、播放状态、音量条与动作提示。
+ * 不接收任何系统触摸事件（控制由下方按钮条 + HID 触点/遥控器驱动）。
  */
 public class VideoOverlayView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
 
-    private volatile boolean zoneHintsVisible = true;
     private volatile int positionMs;
     private volatile int durationMs;
     private volatile boolean playing;
@@ -64,20 +63,6 @@ public class VideoOverlayView extends View {
         invalidate();
     }
 
-    public void setZoneHintsVisible(boolean visible) {
-        zoneHintsVisible = visible;
-        invalidate();
-    }
-
-    public boolean isZoneHintsVisible() {
-        return zoneHintsVisible;
-    }
-
-    /** 由 Activity 定时调用刷新界面。 */
-    public void setZoneLabels() {
-        invalidate();
-    }
-
     /** 由 Activity 定时调用刷新界面（进度条/提示淡出）。 */
     public void requestLayoutInvalidate() {
         invalidate();
@@ -108,43 +93,6 @@ public class VideoOverlayView extends View {
             paint.setColor(0xFF8FA3B5);
             canvas.drawText("按 返回键 退出", w / 2f, h / 2f + 26 * d, paint);
             return;
-        }
-
-        // 热区提示
-        if (zoneHintsVisible) {
-            float bandX = w * 0.10f;
-            float bandY = h * 0.10f;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0x22FFFFFF);
-            canvas.drawRect(0, 0, bandX, h, paint);            // 左：快退
-            canvas.drawRect(w - bandX, 0, w, h, paint);       // 右：快进
-            canvas.drawRect(bandX, 0, w * 0.5f, bandY, paint);       // 顶左：音量-
-            canvas.drawRect(w * 0.5f, 0, w - bandX, bandY, paint);   // 顶右：音量+
-            canvas.drawRect(bandX, h - bandY, w * 0.5f, h, paint);   // 底左：暂停
-            canvas.drawRect(w * 0.5f, h - bandY, w - bandX, h, paint);// 底右：播放
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1f, d));
-            paint.setColor(0x44FFFFFF);
-            canvas.drawRect(0, 0, bandX, h, paint);
-            canvas.drawRect(w - bandX, 0, w, h, paint);
-            canvas.drawRect(bandX, 0, w * 0.5f, bandY, paint);
-            canvas.drawRect(w * 0.5f, 0, w - bandX, bandY, paint);
-            canvas.drawRect(bandX, h - bandY, w * 0.5f, h, paint);
-            canvas.drawRect(w * 0.5f, h - bandY, w - bandX, h, paint);
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xCCFFFFFF);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setTextSize(15 * d);
-            canvas.drawText("快退 -10s", bandX / 2f, h * 0.5f, paint);
-            canvas.drawText("快进 +10s", w - bandX / 2f, h * 0.5f, paint);
-            paint.setTextSize(13 * d);
-            canvas.drawText("音量 -", (bandX + w * 0.5f) / 2f, bandY / 2f + 5 * d, paint);
-            canvas.drawText("音量 +", (w * 0.5f + w - bandX) / 2f, bandY / 2f + 5 * d, paint);
-            float bottomLabelY = h - bandY + bandY * 0.28f;
-            canvas.drawText("暂停", (bandX + w * 0.5f) / 2f, bottomLabelY, paint);
-            canvas.drawText("播放", (w * 0.5f + w - bandX) / 2f, bottomLabelY, paint);
         }
 
         // 进度条
@@ -187,7 +135,7 @@ public class VideoOverlayView extends View {
             canvas.drawText("音量 " + volume + " / " + volumeMax, w / 2f, vy + 26 * d, paint);
         }
 
-        // 顶部：动作提示
+        // 中部：动作提示
         if (toast.length() > 0 && now - toastAt < 1000) {
             float age = (now - toastAt) / 1000f;
             int alpha = (int) (255 * Math.min(1f, (1f - age) * 2f));

@@ -27,6 +27,9 @@ public class GameView extends View {
     private static final int RAW_MAX = 16384;
     public static final int MODE_SINGLE = 1;
     public static final int MODE_PK = 2;
+    public static final int DIFF_EASY = 0;
+    public static final int DIFF_NORMAL = 1;
+    public static final int DIFF_HARD = 2;
     public static final long GAME_DURATION_MS = 30000;
     private static final long STROKE_TIMEOUT_MS = 500;
 
@@ -80,6 +83,12 @@ public class GameView extends View {
 
     private int mode = 0;
     private int players = 1;
+    private int difficulty = DIFF_NORMAL;
+    /** 当前难度的出鼠节奏参数（由 applyDifficulty 按 单人/PK 计算）。 */
+    private long spawnBase;
+    private int spawnRand;
+    private int maxMoles;
+    private long moleLife;
     private int[] scores = new int[2];
     private int[] hits = new int[2];
     private int[] taps = new int[2];
@@ -133,8 +142,13 @@ public class GameView extends View {
         return bestCombo.clone();
     }
 
-    public void start(int newMode) {
+    public int getDifficulty() {
+        return difficulty;
+    }
+
+    public void start(int newMode, int newDifficulty) {
         mode = newMode;
+        difficulty = newDifficulty;
         players = mode == MODE_PK ? 2 : 1;
         scores = new int[2];
         hits = new int[2];
@@ -144,14 +158,54 @@ public class GameView extends View {
         moles.clear();
         rings.clear();
         activeTouches.clear();
+        freshTouchKeys.clear();
         activeTouchCount = 0;
+        applyDifficulty();
         buildHoles();
         startAt = SystemClock.elapsedRealtime();
-        nextSpawnAt = startAt + 450;
+        nextSpawnAt = startAt + 700;
+        nextSpawnPlayerToggle = 0;
         running = true;
         handler.removeCallbacks(tick);
         handler.post(tick);
-        Log.i(TAG, "game start mode=" + mode);
+        Log.i(TAG, "game start mode=" + mode + " difficulty=" + difficulty);
+    }
+
+    /** 难度决定出鼠间隔与地鼠停留时间；整体节奏偏慢，方便演示点触。 */
+    private void applyDifficulty() {
+        boolean single = players == 1;
+        switch (difficulty) {
+            case DIFF_EASY:
+                spawnBase = single ? 1250 : 1050;
+                spawnRand = single ? 400 : 300;
+                maxMoles = single ? 2 : 1;
+                moleLife = single ? 2400 : 2100;
+                break;
+            case DIFF_HARD:
+                spawnBase = single ? 850 : 700;
+                spawnRand = single ? 250 : 200;
+                maxMoles = single ? 3 : 2;
+                moleLife = single ? 1600 : 1400;
+                break;
+            case DIFF_NORMAL:
+            default:
+                spawnBase = single ? 1050 : 880;
+                spawnRand = single ? 350 : 260;
+                maxMoles = single ? 3 : 2;
+                moleLife = single ? 1950 : 1700;
+                break;
+        }
+    }
+
+    private static String diffName(int diff) {
+        switch (diff) {
+            case DIFF_EASY:
+                return "简单";
+            case DIFF_HARD:
+                return "困难";
+            default:
+                return "普通";
+        }
     }
 
     public void stop() {
@@ -264,19 +318,19 @@ public class GameView extends View {
             return;
         }
         boolean single = players == 1;
-        nextSpawnAt = now + (single ? 520 : 380) + random.nextInt(single ? 180 : 140);
+        nextSpawnAt = now + spawnBase + random.nextInt(spawnRand);
         if (single) {
-            if (countMoles(0) < 3) {
-                spawnMole(0, 1400);
+            if (countMoles(0) < maxMoles) {
+                spawnMole(0, moleLife);
             }
         } else {
             int p = (int) (nextSpawnPlayerToggle & 1);
             nextSpawnPlayerToggle++;
-            if (countMoles(p) >= 2) {
+            if (countMoles(p) >= maxMoles) {
                 p = 1 - p;
             }
-            if (countMoles(p) < 2) {
-                spawnMole(p, 1200);
+            if (countMoles(p) < maxMoles) {
+                spawnMole(p, moleLife);
             }
         }
     }
@@ -383,7 +437,7 @@ public class GameView extends View {
             }
             addRing(h.cx, h.cy, h.r * 1.2f, 320, 0xFFFFD54F, false);
             addRing(x, y, h.r * 0.35f, 260, 0xFFFF5252, false);
-            spawnMole(player, players == 1 ? 1400 : 1200);
+            spawnMole(player, moleLife * 3 / 4);
         } else {
             combo[player] = 0;
             addRing(x, y, viewH * 0.045f, 260, 0xCCFFFFFF, false);
@@ -498,18 +552,19 @@ public class GameView extends View {
         textPaint.setFakeBoldText(false);
         String stats;
         if (players == 2) {
-            stats = "命中率 左 " + rate(0) + "%  右 " + rate(1) + "%    最高连击 左 " + bestCombo[0]
+            stats = "难度 " + diffName(difficulty) + "    命中率 左 " + rate(0) + "%  右 " + rate(1)
+                    + "%    最高连击 左 " + bestCombo[0]
                     + "  右 " + bestCombo[1] + "    触点 " + activeTouchCount + "    " + fps + " fps";
         } else {
-            stats = "最高连击 " + bestCombo[0] + "    命中率 " + rate(0) + "%    活跃触点 "
-                    + activeTouchCount + "    HID " + fps + " fps";
+            stats = "难度 " + diffName(difficulty) + "    最高连击 " + bestCombo[0] + "    命中率 "
+                    + rate(0) + "%    活跃触点 " + activeTouchCount + "    HID " + fps + " fps";
         }
         canvas.drawText(stats, viewW * 0.5f, viewH * 0.105f, textPaint);
 
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(0xFF607282);
         textPaint.setTextSize(Math.max(11f, 12f * density));
-        canvas.drawText("多点同时拍打 · 返回键：退出", viewW * 0.5f, viewH - 14 * density, textPaint);
+        canvas.drawText("多点同时拍打 · 返回键：返回菜单", viewW * 0.5f, viewH - 14 * density, textPaint);
     }
 
     private int rate(int player) {

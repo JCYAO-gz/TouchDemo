@@ -2,8 +2,8 @@ package cn.readpad.touchdemo.game;
 
 import android.app.Activity;
 import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -25,17 +26,34 @@ import cn.readpad.touchdemo.core.HidrawAutoReader;
 import cn.readpad.touchdemo.core.TouchPoint;
 
 /**
- * 游戏模块：打地鼠（单人 / 双人PK）。
- * 入口菜单用原生按钮（遥控器/触摸均可），对局中点触判定完全由 HID 触点 DOWN 事件驱动。
+ * 游戏模块：游戏列表 → 打地鼠设置（难度/模式）→ 对局 → 结算。
+ * 菜单页用原生按钮（遥控器/触摸均可），对局中点触判定完全由 HID 触点 DOWN 事件驱动。
  */
 public class GameActivity extends Activity implements HidInputReader.Callback, GameView.Listener {
     private static final String TAG = "TouchDemo";
 
+    private static final int PAGE_LIST = 0;
+    private static final int PAGE_SETUP = 1;
+    private static final int PAGE_GAME = 2;
+    private static final int PAGE_RESULT = 3;
+
     private FrameLayout root;
     private GameView gameView;
-    private LinearLayout menuOverlay;
+    private LinearLayout listOverlay;
+    private LinearLayout setupOverlay;
     private LinearLayout resultOverlay;
     private TextView resultText;
+    private View listCard;
+    private Button setupStartBtn;
+    private Button resultAgainBtn;
+    private final Button[] diffButtons = new Button[3];
+    private final Button[] modeButtons = new Button[2];
+
+    private int currentPage = PAGE_LIST;
+    private int selectedMode = GameView.MODE_SINGLE;
+    private int selectedDiff = GameView.DIFF_NORMAL;
+    private int lastMode = GameView.MODE_SINGLE;
+    private int lastDiff = GameView.DIFF_NORMAL;
 
     private HidInputReader reader;
     private BroadcastReceiver debugReceiver;
@@ -44,7 +62,6 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
     private long lastFrameCount;
     private long lastStatsTime;
     private int fps;
-    private int lastMode = GameView.MODE_SINGLE;
 
     private final Runnable statsTick = new Runnable() {
         @Override
@@ -85,8 +102,13 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         root.addView(gameView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        menuOverlay = buildMenuOverlay();
-        root.addView(menuOverlay, new FrameLayout.LayoutParams(
+        listOverlay = buildListOverlay();
+        root.addView(listOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        setupOverlay = buildSetupOverlay();
+        setupOverlay.setVisibility(View.GONE);
+        root.addView(setupOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         resultOverlay = buildResultOverlay();
@@ -100,20 +122,127 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         DebugInject.setReader(reader);
         debugReceiver = DebugInject.register(this, handler);
         handler.post(statsTick);
+        showPage(PAGE_LIST);
     }
 
-    private LinearLayout buildMenuOverlay() {
+    // ---------------- 游戏列表页 ----------------
+
+    private LinearLayout buildListOverlay() {
         LinearLayout overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.CENTER);
-        overlay.setBackgroundColor(0xE613202B);
+        overlay.setBackgroundColor(0xFF13202B);
+
+        TextView title = new TextView(this);
+        title.setText("游戏");
+        title.setTextColor(0xFFF2F5F8);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        overlay.addView(title);
+
+        TextView desc = new TextView(this);
+        desc.setText("选择要体验的互动游戏");
+        desc.setTextColor(0xFF8FA3B5);
+        desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        desc.setGravity(Gravity.CENTER);
+        desc.setPadding(0, dp(10), 0, dp(30));
+        overlay.addView(desc);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+
+        View moleCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_mole,
+                "打地鼠", "点触反应 · 单人 / 双人PK", true);
+        moleCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPage(PAGE_SETUP);
+            }
+        });
+        row.addView(moleCard, cardLp());
+
+        View moreCard = makeGameCard(0, "更多游戏", "敬请期待", false);
+        row.addView(moreCard, cardLp());
+        overlay.addView(row);
+
+        TextView hint = new TextView(this);
+        hint.setText("方向键：选择　OK / 点击：进入　返回键：回主页");
+        hint.setTextColor(0xFF607282);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hint.setGravity(Gravity.CENTER);
+        hint.setPadding(0, dp(30), 0, 0);
+        overlay.addView(hint);
+
+        listCard = moleCard;
+        return overlay;
+    }
+
+    private View makeGameCard(int iconRes, String titleText, String descText, boolean enabled) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(26), dp(24), dp(26), dp(24));
+        card.setBackgroundResource(cn.readpad.touchdemo.R.drawable.btn_bg);
+        if (enabled) {
+            card.setFocusable(true);
+            card.setClickable(true);
+            card.setDefaultFocusHighlightEnabled(true);
+        } else {
+            GradientDrawable dim = new GradientDrawable();
+            dim.setColor(0x12FFFFFF);
+            dim.setCornerRadius(dp(10));
+            card.setBackground(dim);
+            card.setFocusable(false);
+            card.setClickable(false);
+        }
+
+        if (iconRes != 0) {
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(iconRes);
+            card.addView(icon, new LinearLayout.LayoutParams(dp(92), dp(92)));
+        } else {
+            TextView more = new TextView(this);
+            more.setText("＋");
+            more.setTextColor(0xFF4E6175);
+            more.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
+            more.setGravity(Gravity.CENTER);
+            card.addView(more, new LinearLayout.LayoutParams(dp(92), dp(92)));
+        }
+
+        TextView tv = new TextView(this);
+        tv.setText(titleText);
+        tv.setTextColor(enabled ? 0xFFF2F5F8 : 0xFF5E7286);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(0, dp(12), 0, dp(4));
+        card.addView(tv);
+
+        TextView sub = new TextView(this);
+        sub.setText(descText);
+        sub.setTextColor(enabled ? 0xFF8FA3B5 : 0xFF4E6175);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        sub.setGravity(Gravity.CENTER);
+        card.addView(sub);
+        return card;
+    }
+
+    // ---------------- 打地鼠设置页 ----------------
+
+    private LinearLayout buildSetupOverlay() {
+        LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setGravity(Gravity.CENTER);
+        overlay.setBackgroundColor(0xFF13202B);
 
         TextView title = new TextView(this);
         title.setText("打地鼠");
         title.setTextColor(0xFFF2F5F8);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 44);
         title.setGravity(Gravity.CENTER);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
         overlay.addView(title);
 
         TextView desc = new TextView(this);
@@ -121,44 +250,122 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         desc.setTextColor(0xFF8FA3B5);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         desc.setGravity(Gravity.CENTER);
-        desc.setPadding(0, dp(10), 0, dp(28));
+        desc.setPadding(0, dp(10), 0, dp(30));
         overlay.addView(desc);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
+        // 难度选择
+        LinearLayout diffRow = new LinearLayout(this);
+        diffRow.setOrientation(LinearLayout.HORIZONTAL);
+        diffRow.setGravity(Gravity.CENTER);
+        diffRow.addView(makeLabel("难度"));
+        String[] diffNames = {"简单", "普通", "困难"};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            Button b = makeToggleButton(diffNames[i]);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedDiff = idx;
+                    updateSelection();
+                }
+            });
+            diffButtons[i] = b;
+            diffRow.addView(b, toggleLp());
+        }
+        overlay.addView(diffRow);
 
-        Button single = makeBigButton("单人模式");
-        single.setOnClickListener(new View.OnClickListener() {
+        // 模式选择
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setGravity(Gravity.CENTER);
+        modeRow.setPadding(0, dp(18), 0, 0);
+        modeRow.addView(makeLabel("模式"));
+        String[] modeNames = {"单人模式", "双人PK"};
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            Button b = makeToggleButton(modeNames[i]);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    selectedMode = idx == 0 ? GameView.MODE_SINGLE : GameView.MODE_PK;
+                    updateSelection();
+                }
+            });
+            modeButtons[i] = b;
+            modeRow.addView(b, toggleLp());
+        }
+        overlay.addView(modeRow);
+
+        // 开始游戏
+        LinearLayout startRow = new LinearLayout(this);
+        startRow.setOrientation(LinearLayout.HORIZONTAL);
+        startRow.setGravity(Gravity.CENTER);
+        startRow.setPadding(0, dp(34), 0, 0);
+        setupStartBtn = makeBigButton("开始游戏");
+        setupStartBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                beginGame(GameView.MODE_SINGLE);
+                beginGame(selectedMode, selectedDiff);
             }
         });
-        row.addView(single, btnLp());
-
-        Button pk = makeBigButton("双人PK");
-        pk.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                beginGame(GameView.MODE_PK);
-            }
-        });
-        row.addView(pk, btnLp());
-        overlay.addView(row);
+        startRow.addView(setupStartBtn, btnLp());
+        overlay.addView(startRow);
 
         TextView hint = new TextView(this);
-        hint.setText("方向键：选择　OK / 点击：开始　返回键：回主页");
+        hint.setText("方向键：选择　OK / 点击：确认　返回键：返回游戏列表");
         hint.setTextColor(0xFF607282);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(0, dp(30), 0, 0);
         overlay.addView(hint);
 
-        single.setTag("default_focus");
-        overlay.setTag(single);
+        updateSelection();
         return overlay;
     }
+
+    private TextView makeLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(0xFFA9BCCB);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(0, 0, dp(18), 0);
+        tv.setMinWidth(dp(70));
+        return tv;
+    }
+
+    private Button makeToggleButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        b.setTextColor(Color.WHITE);
+        b.setBackgroundResource(cn.readpad.touchdemo.R.drawable.btn_bg);
+        b.setPadding(dp(26), dp(12), dp(26), dp(12));
+        b.setMinWidth(dp(140));
+        b.setMinimumWidth(dp(140));
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(true);
+        b.setClickable(true);
+        return b;
+    }
+
+    private void updateSelection() {
+        for (int i = 0; i < diffButtons.length; i++) {
+            if (diffButtons[i] != null) {
+                diffButtons[i].setSelected(i == selectedDiff);
+            }
+        }
+        for (int i = 0; i < modeButtons.length; i++) {
+            if (modeButtons[i] != null) {
+                modeButtons[i].setSelected(i == 0
+                        ? selectedMode == GameView.MODE_SINGLE
+                        : selectedMode == GameView.MODE_PK);
+            }
+        }
+    }
+
+    // ---------------- 结算页 ----------------
 
     private LinearLayout buildResultOverlay() {
         LinearLayout overlay = new LinearLayout(this);
@@ -178,26 +385,24 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, dp(28), 0, 0);
 
-        Button again = makeBigButton("再来一局");
-        again.setOnClickListener(new View.OnClickListener() {
+        resultAgainBtn = makeBigButton("再来一局");
+        resultAgainBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                beginGame(lastMode);
+                beginGame(lastMode, lastDiff);
             }
         });
-        row.addView(again, btnLp());
+        row.addView(resultAgainBtn, btnLp());
 
-        Button back = makeBigButton("返回主页");
+        Button back = makeBigButton("返回菜单");
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                showPage(PAGE_SETUP);
             }
         });
         row.addView(back, btnLp());
         overlay.addView(row);
-
-        overlay.setTag(again);
         return overlay;
     }
 
@@ -225,31 +430,96 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         return lp;
     }
 
-    private void beginGame(int mode) {
+    private LinearLayout.LayoutParams toggleLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(8);
+        lp.rightMargin = dp(8);
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams cardLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                dp(310), dp(230));
+        lp.leftMargin = dp(16);
+        lp.rightMargin = dp(16);
+        return lp;
+    }
+
+    // ---------------- 页面切换 ----------------
+
+    private void showPage(int page) {
+        currentPage = page;
+        listOverlay.setVisibility(page == PAGE_LIST ? View.VISIBLE : View.GONE);
+        setupOverlay.setVisibility(page == PAGE_SETUP ? View.VISIBLE : View.GONE);
+        resultOverlay.setVisibility(page == PAGE_RESULT ? View.VISIBLE : View.GONE);
+        if (page == PAGE_GAME) {
+            gameView.setVisibility(View.VISIBLE);
+        }
+        View focus = null;
+        if (page == PAGE_LIST) {
+            focus = listCard;
+        } else if (page == PAGE_SETUP) {
+            focus = setupStartBtn;
+        } else if (page == PAGE_RESULT) {
+            focus = resultAgainBtn;
+        }
+        if (focus != null) {
+            final View f = focus;
+            f.post(new Runnable() {
+                @Override
+                public void run() {
+                    f.requestFocus();
+                }
+            });
+        }
+        updateSelection();
+    }
+
+    private void beginGame(int mode, int difficulty) {
+        selectedMode = mode;
+        selectedDiff = difficulty;
         lastMode = mode;
-        menuOverlay.setVisibility(View.GONE);
+        lastDiff = difficulty;
+        updateSelection();
+        showPage(PAGE_GAME);
+        hideOverlaysForGame();
+        gameView.start(mode, difficulty);
+    }
+
+    private void hideOverlaysForGame() {
+        listOverlay.setVisibility(View.GONE);
+        setupOverlay.setVisibility(View.GONE);
         resultOverlay.setVisibility(View.GONE);
-        gameView.setVisibility(View.VISIBLE);
-        gameView.start(mode);
     }
 
     @Override
     public void onGameOver(int[] scores, int[] hits, int[] taps) {
+        String diff = diffName(lastDiff);
         String text;
         if (lastMode == GameView.MODE_PK) {
             String winner = scores[0] > scores[1] ? "左方获胜！"
                     : (scores[1] > scores[0] ? "右方获胜！" : "平局！");
             text = "时间到 · " + winner + "\n\n"
                     + "左方  " + scores[0] + " 分（命中率 " + rate(hits[0], taps[0]) + "%）　　"
-                    + "右方  " + scores[1] + " 分（命中率 " + rate(hits[1], taps[1]) + "%）";
+                    + "右方  " + scores[1] + " 分（命中率 " + rate(hits[1], taps[1]) + "%）\n"
+                    + "难度 " + diff + " · 双人PK";
         } else {
-            text = "时间到！\n\n得分  " + scores[0] + "\n命中率  " + rate(hits[0], taps[0]) + "%";
+            text = "时间到！\n\n得分  " + scores[0] + "\n命中率  " + rate(hits[0], taps[0]) + "%\n"
+                    + "难度 " + diff + " · 单人模式";
         }
         resultText.setText(text);
-        resultOverlay.setVisibility(View.VISIBLE);
-        View focus = (View) resultOverlay.getTag();
-        if (focus != null) {
-            focus.requestFocus();
+        showPage(PAGE_RESULT);
+    }
+
+    private static String diffName(int diff) {
+        switch (diff) {
+            case GameView.DIFF_EASY:
+                return "简单";
+            case GameView.DIFF_HARD:
+                return "困难";
+            default:
+                return "普通";
         }
     }
 
@@ -259,6 +529,8 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         }
         return Math.round(hit * 100f / tap);
     }
+
+    // ---------------- 生命周期 ----------------
 
     @Override
     protected void onStart() {
@@ -270,11 +542,16 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
             DebugInject.setReader(reader);
             reader.start();
         }
-        if (menuOverlay.getVisibility() == View.VISIBLE) {
-            View focus = (View) menuOverlay.getTag();
-            if (focus != null) {
-                focus.requestFocus();
-            }
+        View focus = null;
+        if (currentPage == PAGE_LIST) {
+            focus = listCard;
+        } else if (currentPage == PAGE_SETUP) {
+            focus = setupStartBtn;
+        } else if (currentPage == PAGE_RESULT) {
+            focus = resultAgainBtn;
+        }
+        if (focus != null) {
+            focus.requestFocus();
         }
     }
 
@@ -318,13 +595,13 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            finish();
-            return true;
-        }
-        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER)
-                && resultOverlay.getVisibility() == View.VISIBLE) {
-            if (event.getRepeatCount() == 0) {
-                beginGame(lastMode);
+            if (currentPage == PAGE_RESULT) {
+                showPage(PAGE_SETUP);
+            } else if (currentPage == PAGE_SETUP || currentPage == PAGE_GAME) {
+                gameView.stop();
+                showPage(PAGE_LIST);
+            } else {
+                finish();
             }
             return true;
         }
@@ -335,7 +612,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
 
     @Override
     public void onTouchPoint(int sourceId, TouchPoint point) {
-        if (gameView != null) {
+        if (gameView != null && currentPage == PAGE_GAME) {
             gameView.postTouchPoint(point);
         }
     }
