@@ -36,6 +36,34 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
 
+        <!-- 画板模块 -->
+        <activity
+            android:name=".board.BoardActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <!-- 游戏模块 -->
+        <activity
+            android:name=".game.GameActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <!-- 视频控制模块 -->
+        <activity
+            android:name=".video.VideoActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <!-- PPT 控制模块 -->
+        <activity
+            android:name=".ppt.PptActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
         <!-- 模块占位页：后续各模块逐步替换为自己的实现 -->
         <activity
             android:name=".ModulePlaceholderActivity"

@@ -47,7 +47,7 @@ public class MainActivity extends Activity implements View.OnClickListener {
     public void onClick(View v) {
         Object tag = v.getTag();
         if (tag instanceof String) {
-            openModule((String) tag);
+            openModule(v, (String) tag);
         }
     }
 
@@ -82,9 +82,15 @@ public class MainActivity extends Activity implements View.OnClickListener {
         return super.onKeyDown(keyCode, event);
     }
 
-    private void openModule(String title) {
-        Intent intent = new Intent(this, ModulePlaceholderActivity.class);
-        intent.putExtra(ModulePlaceholderActivity.EXTRA_TITLE, title);
-        startActivity(intent);
+    private void openModule(View card, String title) {
+        if (card.getId() == R.id.card_board) {
+            startActivity(new Intent(this, cn.readpad.touchdemo.board.BoardActivity.class));
+        } else if (card.getId() == R.id.card_game) {
+            startActivity(new Intent(this, cn.readpad.touchdemo.game.GameActivity.class));
+        } else if (card.getId() == R.id.card_video) {
+            startActivity(new Intent(this, cn.readpad.touchdemo.video.VideoActivity.class));
+        } else if (card.getId() == R.id.card_ppt) {
+            startActivity(new Intent(this, cn.readpad.touchdemo.ppt.PptActivity.class));
+        }
     }
 }

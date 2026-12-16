@@ -1,0 +1,550 @@
+package cn.readpad.touchdemo.game;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.View;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Random;
+
+import cn.readpad.touchdemo.core.TouchPoint;
+
+/**
+ * 打地鼠舞台：纯 HID 触点驱动的点触演示。
+ * 单人：全屏 3×3 洞；双人PK：左右各半屏 3×3 洞，各算各的分。
+ * 每个触点在 DOWN 瞬间判定一次命中，支持多指同时拍打不同目标。
+ */
+public class GameView extends View {
+    private static final String TAG = "TouchDemo";
+    private static final int RAW_MAX = 16384;
+    public static final int MODE_SINGLE = 1;
+    public static final int MODE_PK = 2;
+    public static final long GAME_DURATION_MS = 30000;
+    private static final long STROKE_TIMEOUT_MS = 500;
+
+    private static final int COL_BG = 0xFF13202B;
+    private static final int COL_HOLE_OUT = 0xFF0A1218;
+    private static final int COL_HOLE_RIM = 0xFF3B5A70;
+    private static final int COL_HOLE_IN = 0xFF1A2E3E;
+    private static final int COL_MOLE = 0xFFC97B3C;
+    private static final int COL_MOLE_FACE = 0xFFE8B27A;
+    private static final int COL_TEXT = 0xFFF2F5F8;
+    private static final int COL_DIM = 0xFF8FA3B5;
+
+    public interface Listener {
+        void onGameOver(int[] scores, int[] hits, int[] taps);
+    }
+
+    private static final class Hole {
+        float cx;
+        float cy;
+        float r;
+        int player;
+    }
+
+    private static final class Mole {
+        int hole;
+        int player;
+        long bornAt;
+        long until;
+    }
+
+    private static final class Ring {
+        float x;
+        float y;
+        float r;
+        long start;
+        long dur;
+        int color;
+        boolean fill;
+    }
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Random random = new Random();
+
+    private final ArrayList<Hole> holes = new ArrayList<>();
+    private final ArrayList<Mole> moles = new ArrayList<>();
+    private final ArrayList<Ring> rings = new ArrayList<>();
+    /** 当前处于按下状态的触点：key → 最近一次收到的时间。 */
+    private final Map<Long, Long> activeTouches = new HashMap<>();
+
+    private int mode = 0;
+    private int players = 1;
+    private int[] scores = new int[2];
+    private int[] hits = new int[2];
+    private int[] taps = new int[2];
+    private int[] combo = new int[2];
+    private int[] bestCombo = new int[2];
+    private long startAt;
+    private long nextSpawnAt;
+    private long nextSpawnPlayerToggle;
+
+    private int viewW;
+    private int viewH;
+    private volatile int fps;
+    private volatile int activeTouchCount;
+    private boolean running;
+    private Listener listener;
+
+    public GameView(Context context) {
+        super(context);
+        setBackgroundColor(COL_BG);
+    }
+
+    public void setListener(Listener l) {
+        this.listener = l;
+    }
+
+    public void setFps(int fps) {
+        this.fps = fps;
+    }
+
+    public boolean isRunning() {
+        return running;
+    }
+
+    public int getMode() {
+        return mode;
+    }
+
+    public int[] getScores() {
+        return scores.clone();
+    }
+
+    public int[] getHits() {
+        return hits.clone();
+    }
+
+    public int[] getTaps() {
+        return taps.clone();
+    }
+
+    public int[] getBestCombo() {
+        return bestCombo.clone();
+    }
+
+    public void start(int newMode) {
+        mode = newMode;
+        players = mode == MODE_PK ? 2 : 1;
+        scores = new int[2];
+        hits = new int[2];
+        taps = new int[2];
+        combo = new int[2];
+        bestCombo = new int[2];
+        moles.clear();
+        rings.clear();
+        activeTouches.clear();
+        activeTouchCount = 0;
+        buildHoles();
+        startAt = SystemClock.elapsedRealtime();
+        nextSpawnAt = startAt + 450;
+        running = true;
+        handler.removeCallbacks(tick);
+        handler.post(tick);
+        Log.i(TAG, "game start mode=" + mode);
+    }
+
+    public void stop() {
+        running = false;
+        handler.removeCallbacks(tick);
+    }
+
+    /** HID 读线程调用：转主线程处理。 */
+    public void postTouchPoint(final TouchPoint p) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                handleTouch(p);
+            }
+        });
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        viewW = w;
+        viewH = h;
+        buildHoles();
+    }
+
+    private void buildHoles() {
+        holes.clear();
+        if (viewW <= 0 || viewH <= 0) {
+            return;
+        }
+        float[] rows = {0.31f, 0.52f, 0.73f};
+        if (players <= 1) {
+            float[] cols = {0.25f, 0.5f, 0.75f};
+            float r = Math.min(viewW, viewH) * 0.085f;
+            addGrid(cols, rows, r, 0);
+        } else {
+            float r = Math.min(viewW, viewH) * 0.062f;
+            addGrid(new float[]{0.10f, 0.25f, 0.40f}, rows, r, 0);
+            addGrid(new float[]{0.60f, 0.75f, 0.90f}, rows, r, 1);
+        }
+    }
+
+    private void addGrid(float[] cols, float[] rows, float r, int player) {
+        for (float fc : cols) {
+            for (float fr : rows) {
+                Hole hole = new Hole();
+                hole.cx = viewW * fc;
+                hole.cy = viewH * fr;
+                hole.r = r;
+                hole.player = player;
+                holes.add(hole);
+            }
+        }
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (!running) {
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            if (now - startAt >= GAME_DURATION_MS) {
+                finish();
+                return;
+            }
+            spawnLogic(now);
+            // 过期地鼠
+            Iterator<Mole> it = moles.iterator();
+            while (it.hasNext()) {
+                Mole m = it.next();
+                if (now >= m.until) {
+                    it.remove();
+                    combo[m.player] = 0;
+                }
+            }
+            // 过期触点（未收到 UP 的兜底）
+            Iterator<Map.Entry<Long, Long>> tit = activeTouches.entrySet().iterator();
+            while (tit.hasNext()) {
+                if (now - tit.next().getValue() > STROKE_TIMEOUT_MS) {
+                    tit.remove();
+                }
+            }
+            activeTouchCount = activeTouches.size();
+            // 过期动画环
+            Iterator<Ring> rit = rings.iterator();
+            while (rit.hasNext()) {
+                Ring rg = rit.next();
+                if (now - rg.start > rg.dur) {
+                    rit.remove();
+                }
+            }
+            invalidate();
+            handler.postDelayed(this, 16);
+        }
+    };
+
+    private void finish() {
+        running = false;
+        handler.removeCallbacks(tick);
+        invalidate();
+        Log.i(TAG, "game over scores=" + scores[0] + "/" + scores[1]);
+        if (listener != null) {
+            listener.onGameOver(scores.clone(), hits.clone(), taps.clone());
+        }
+    }
+
+    private void spawnLogic(long now) {
+        if (now < nextSpawnAt) {
+            return;
+        }
+        boolean single = players == 1;
+        nextSpawnAt = now + (single ? 520 : 380) + random.nextInt(single ? 180 : 140);
+        if (single) {
+            if (countMoles(0) < 3) {
+                spawnMole(0, 1400);
+            }
+        } else {
+            int p = (int) (nextSpawnPlayerToggle & 1);
+            nextSpawnPlayerToggle++;
+            if (countMoles(p) >= 2) {
+                p = 1 - p;
+            }
+            if (countMoles(p) < 2) {
+                spawnMole(p, 1200);
+            }
+        }
+    }
+
+    private int countMoles(int player) {
+        int n = 0;
+        for (Mole m : moles) {
+            if (m.player == player) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private boolean holeOccupied(int holeIndex) {
+        for (Mole m : moles) {
+            if (m.hole == holeIndex) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void spawnMole(int player, long lifeMs) {
+        ArrayList<Integer> free = new ArrayList<>();
+        for (int i = 0; i < holes.size(); i++) {
+            Hole h = holes.get(i);
+            if (h.player == player && !holeOccupied(i)) {
+                free.add(i);
+            }
+        }
+        if (free.isEmpty()) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        Mole m = new Mole();
+        m.hole = free.get(random.nextInt(free.size()));
+        m.player = player;
+        m.bornAt = now;
+        m.until = now + lifeMs;
+        moles.add(m);
+    }
+
+    private void handleTouch(TouchPoint p) {
+        if (!running || viewW <= 0 || viewH <= 0) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        long key = p.strokeKey();
+        if (p.state == 0) {
+            activeTouches.remove(key);
+            activeTouchCount = activeTouches.size();
+            return;
+        }
+        activeTouches.put(key, now);
+        activeTouchCount = activeTouches.size();
+        if (now - startAt < 300) {
+            return; // 开局保护，避免误触
+        }
+        float x = p.rawX * (float) viewW / RAW_MAX;
+        float y = p.rawY * (float) viewH / RAW_MAX;
+        if (viewH > 0 && y < viewH * 0.09f) {
+            return; // 顶部 HUD 区域不参与点触
+        }
+        // 新的 DOWN 才算一次点按（持续 DOWN 的后续点是同一次按压的移动）
+        boolean freshDown = isFreshDown(key, now);
+        if (!freshDown) {
+            return;
+        }
+        int player = 0;
+        if (players == 2) {
+            if (x > viewW * 0.55f) {
+                player = 1;
+            } else if (x < viewW * 0.45f) {
+                player = 0;
+            } else {
+                return; // 中间分隔区
+            }
+        }
+        taps[player]++;
+        int hitIndex = -1;
+        for (int i = 0; i < moles.size(); i++) {
+            Mole m = moles.get(i);
+            if (m.player != player) {
+                continue;
+            }
+            Hole h = holes.get(m.hole);
+            float dx = x - h.cx;
+            float dy = y - h.cy;
+            float rr = h.r * 1.05f;
+            if (dx * dx + dy * dy <= rr * rr) {
+                hitIndex = i;
+                break;
+            }
+        }
+        if (hitIndex >= 0) {
+            Mole m = moles.remove(hitIndex);
+            Hole h = holes.get(m.hole);
+            scores[player]++;
+            hits[player]++;
+            combo[player]++;
+            if (combo[player] > bestCombo[player]) {
+                bestCombo[player] = combo[player];
+            }
+            addRing(h.cx, h.cy, h.r * 1.2f, 320, 0xFFFFD54F, false);
+            addRing(x, y, h.r * 0.35f, 260, 0xFFFF5252, false);
+            spawnMole(player, players == 1 ? 1400 : 1200);
+        } else {
+            combo[player] = 0;
+            addRing(x, y, viewH * 0.045f, 260, 0xCCFFFFFF, false);
+        }
+    }
+
+    /** 同一个 strokeKey 首次 DOWN 返回 true；持续收到的 state=1 不重复计为点触。 */
+    private boolean isFreshDown(long key, long now) {
+        Long lastSeen = freshTouchKeys.put(key, now);
+        if (lastSeen == null) {
+            return true;
+        }
+        if (now - lastSeen > STROKE_TIMEOUT_MS) {
+            return true;
+        }
+        return false;
+    }
+
+    private final Map<Long, Long> freshTouchKeys = new HashMap<>();
+
+    private void addRing(float x, float y, float r, long dur, int color, boolean fill) {
+        Ring rg = new Ring();
+        rg.x = x;
+        rg.y = y;
+        rg.r = r;
+        rg.start = SystemClock.elapsedRealtime();
+        rg.dur = dur;
+        rg.color = color;
+        rg.fill = fill;
+        rings.add(rg);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (viewW <= 0 || viewH <= 0) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        float density = getResources().getDisplayMetrics().density;
+
+        // 双人模式中线
+        if (players == 2) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f, 2f * density));
+            paint.setColor(0xFF2C4254);
+            canvas.drawLine(viewW * 0.5f, viewH * 0.15f, viewW * 0.5f, viewH * 0.88f, paint);
+        }
+
+        // 洞
+        for (Hole h : holes) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(COL_HOLE_OUT);
+            canvas.drawCircle(h.cx, h.cy, h.r * 1.08f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f, h.r * 0.14f));
+            paint.setColor(COL_HOLE_RIM);
+            canvas.drawCircle(h.cx, h.cy, h.r * 0.98f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(COL_HOLE_IN);
+            canvas.drawCircle(h.cx, h.cy, h.r * 0.88f, paint);
+        }
+
+        // 地鼠
+        for (Mole m : moles) {
+            Hole h = holes.get(m.hole);
+            float age = now - m.bornAt;
+            float scale = Math.min(1f, age / 120f);
+            float remain = m.until - now;
+            if (remain < 250) {
+                scale *= Math.max(0.35f, remain / 250f);
+            }
+            drawMole(canvas, h.cx, h.cy, h.r * 0.8f * scale, density);
+        }
+
+        // 动画环
+        for (Ring rg : rings) {
+            float t = (now - rg.start) / (float) rg.dur;
+            if (t < 0 || t > 1) {
+                continue;
+            }
+            float radius = rg.r * (0.7f + 0.6f * t);
+            int alpha = (int) (255 * (1 - t));
+            paint.setStyle(rg.fill ? Paint.Style.FILL : Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f, 4f * density));
+            paint.setColor((rg.color & 0x00FFFFFF) | (alpha << 24));
+            canvas.drawCircle(rg.x, rg.y, radius, paint);
+        }
+
+        // HUD
+        textPaint.setFakeBoldText(false);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        textPaint.setColor(COL_TEXT);
+        textPaint.setTextSize(Math.max(20f, 24f * density));
+        long remainSec = Math.max(0, (GAME_DURATION_MS - (now - startAt) + 999) / 1000);
+        if (players == 2) {
+            textPaint.setColor(0xFF4FC3F7);
+            canvas.drawText("左方  " + scores[0], viewW * 0.03f, viewH * 0.075f, textPaint);
+            textPaint.setColor(0xFFFF8A65);
+            textPaint.setTextAlign(Paint.Align.RIGHT);
+            canvas.drawText("右方  " + scores[1], viewW * 0.97f, viewH * 0.075f, textPaint);
+        } else {
+            canvas.drawText("得分  " + scores[0], viewW * 0.03f, viewH * 0.075f, textPaint);
+        }
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setColor(remainSec <= 5 ? 0xFFFF5252 : COL_TEXT);
+        textPaint.setTextSize(Math.max(22f, 26f * density));
+        canvas.drawText(remainSec + " s", viewW * 0.5f, viewH * 0.075f, textPaint);
+
+        textPaint.setTextSize(Math.max(12f, 13f * density));
+        textPaint.setColor(COL_DIM);
+        textPaint.setFakeBoldText(false);
+        String stats;
+        if (players == 2) {
+            stats = "命中率 左 " + rate(0) + "%  右 " + rate(1) + "%    最高连击 左 " + bestCombo[0]
+                    + "  右 " + bestCombo[1] + "    触点 " + activeTouchCount + "    " + fps + " fps";
+        } else {
+            stats = "最高连击 " + bestCombo[0] + "    命中率 " + rate(0) + "%    活跃触点 "
+                    + activeTouchCount + "    HID " + fps + " fps";
+        }
+        canvas.drawText(stats, viewW * 0.5f, viewH * 0.105f, textPaint);
+
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setColor(0xFF607282);
+        textPaint.setTextSize(Math.max(11f, 12f * density));
+        canvas.drawText("多点同时拍打 · 返回键：退出", viewW * 0.5f, viewH - 14 * density, textPaint);
+    }
+
+    private int rate(int player) {
+        if (taps[player] <= 0) {
+            return 0;
+        }
+        return Math.round(hits[player] * 100f / taps[player]);
+    }
+
+    private void drawMole(Canvas canvas, float cx, float cy, float r, float density) {
+        if (r <= 1f) {
+            return;
+        }
+        paint.setStyle(Paint.Style.FILL);
+        // 耳朵
+        paint.setColor(COL_MOLE);
+        canvas.drawCircle(cx - r * 0.62f, cy - r * 0.62f, r * 0.28f, paint);
+        canvas.drawCircle(cx + r * 0.62f, cy - r * 0.62f, r * 0.28f, paint);
+        // 身体
+        canvas.drawCircle(cx, cy, r * 0.9f, paint);
+        // 脸部
+        paint.setColor(COL_MOLE_FACE);
+        canvas.drawCircle(cx, cy + r * 0.12f, r * 0.62f, paint);
+        // 眼睛
+        paint.setColor(0xFF2B1B0E);
+        canvas.drawCircle(cx - r * 0.24f, cy - r * 0.06f, Math.max(1.5f, r * 0.11f), paint);
+        canvas.drawCircle(cx + r * 0.24f, cy - r * 0.06f, Math.max(1.5f, r * 0.11f), paint);
+        // 鼻子
+        paint.setColor(0xFFE57373);
+        canvas.drawCircle(cx, cy + r * 0.2f, Math.max(1.5f, r * 0.13f), paint);
+        // 胡须
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f, r * 0.05f));
+        paint.setColor(0xAA2B1B0E);
+        canvas.drawLine(cx - r * 0.5f, cy + r * 0.16f, cx - r * 0.22f, cy + r * 0.22f, paint);
+        canvas.drawLine(cx + r * 0.5f, cy + r * 0.16f, cx + r * 0.22f, cy + r * 0.22f, paint);
+    }
+}
