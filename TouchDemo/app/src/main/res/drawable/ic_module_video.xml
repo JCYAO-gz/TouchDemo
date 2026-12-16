@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+
+    <!-- 播放屏 -->
+    <path
+        android:fillColor="#1B3A4B"
+        android:pathData="M22,16 H98 A12,12 0 0 1 110,28 V70 A12,12 0 0 1 98,82 H22 A12,12 0 0 1 10,70 V28 A12,12 0 0 1 22,16 Z" />
+    <path
+        android:pathData="M22,16 H98 A12,12 0 0 1 110,28 V70 A12,12 0 0 1 98,82 H22 A12,12 0 0 1 10,70 V28 A12,12 0 0 1 22,16 Z"
+        android:strokeColor="#2E5A70"
+        android:strokeWidth="2" />
+
+    <!-- 播放按钮 -->
+    <path
+        android:fillColor="#4DD0E1"
+        android:pathData="M50,34 L82,49 L50,64 Z" />
+
+    <!-- 进度条 -->
+    <path
+        android:pathData="M18,100 H102"
+        android:strokeColor="#455A64"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M18,100 H66"
+        android:strokeColor="#4DD0E1"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M59,100 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 z" />
+</vector>

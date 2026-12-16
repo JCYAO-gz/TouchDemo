@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+
+    <!-- 投影幕布 -->
+    <path
+        android:fillColor="#FFF8E1"
+        android:pathData="M20,18 H100 A6,6 0 0 1 106,24 V76 A6,6 0 0 1 100,82 H20 A6,6 0 0 1 14,76 V24 A6,6 0 0 1 20,18 Z" />
+    <path
+        android:pathData="M20,18 H100 A6,6 0 0 1 106,24 V76 A6,6 0 0 1 100,82 H20 A6,6 0 0 1 14,76 V24 A6,6 0 0 1 20,18 Z"
+        android:strokeColor="#FFB300"
+        android:strokeWidth="2.5" />
+
+    <!-- 柱状图 -->
+    <path
+        android:fillColor="#42A5F5"
+        android:pathData="M26,68 H40 V46 H26 Z" />
+    <path
+        android:fillColor="#FF7043"
+        android:pathData="M46,68 H62 V34 H46 Z" />
+    <path
+        android:fillColor="#66BB6A"
+        android:pathData="M68,68 H84 V52 H68 Z" />
+
+    <!-- 支架 -->
+    <path
+        android:fillColor="#8D6E63"
+        android:pathData="M60,82 L50,106 H70 Z" />
+    <path
+        android:pathData="M36,106 H84"
+        android:strokeColor="#8D6E63"
+        android:strokeWidth="5"
+        android:strokeLineCap="round" />
+</vector>
