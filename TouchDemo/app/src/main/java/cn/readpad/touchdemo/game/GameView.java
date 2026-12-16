@@ -3,6 +3,8 @@ package cn.readpad.touchdemo.game;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -70,14 +72,33 @@ public class GameView extends View {
         boolean fill;
     }
 
+    /** 得分/失误表情特效：命中 = 笑脸 + 星星迸发 + “+1”，失误 = 沮丧哭脸。 */
+    private static final int FX_HIT = 0;
+    private static final int FX_MISS = 1;
+
+    private static final class Fx {
+        int type;
+        float x;
+        float y;
+        float r;
+        long start;
+        long dur;
+        int seed;
+    }
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fxTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF fxRect = new RectF();
+    private final Path starPath = new Path();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
 
     private final ArrayList<Hole> holes = new ArrayList<>();
     private final ArrayList<Mole> moles = new ArrayList<>();
     private final ArrayList<Ring> rings = new ArrayList<>();
+    private final ArrayList<Fx> fxList = new ArrayList<>();
     /** 当前处于按下状态的触点：key → 最近一次收到的时间。 */
     private final Map<Long, Long> activeTouches = new HashMap<>();
 
@@ -157,6 +178,7 @@ public class GameView extends View {
         bestCombo = new int[2];
         moles.clear();
         rings.clear();
+        fxList.clear();
         activeTouches.clear();
         freshTouchKeys.clear();
         activeTouchCount = 0;
@@ -171,28 +193,28 @@ public class GameView extends View {
         Log.i(TAG, "game start mode=" + mode + " difficulty=" + difficulty);
     }
 
-    /** 难度决定出鼠间隔与地鼠停留时间；整体节奏偏慢，方便演示点触。 */
+    /** 难度决定出鼠间隔与地鼠停留时间：普通难度约 1 秒出一只，简单/困难依次更慢/更快。 */
     private void applyDifficulty() {
         boolean single = players == 1;
         switch (difficulty) {
             case DIFF_EASY:
-                spawnBase = single ? 1250 : 1050;
-                spawnRand = single ? 400 : 300;
+                spawnBase = single ? 1450 : 1250;
+                spawnRand = single ? 350 : 300;
                 maxMoles = single ? 2 : 1;
-                moleLife = single ? 2400 : 2100;
+                moleLife = single ? 2600 : 2300;
                 break;
             case DIFF_HARD:
-                spawnBase = single ? 850 : 700;
-                spawnRand = single ? 250 : 200;
+                spawnBase = single ? 650 : 560;
+                spawnRand = single ? 150 : 120;
                 maxMoles = single ? 3 : 2;
-                moleLife = single ? 1600 : 1400;
+                moleLife = single ? 1300 : 1200;
                 break;
             case DIFF_NORMAL:
             default:
-                spawnBase = single ? 1050 : 880;
-                spawnRand = single ? 350 : 260;
+                spawnBase = single ? 850 : 850;
+                spawnRand = single ? 150 : 150;
                 maxMoles = single ? 3 : 2;
-                moleLife = single ? 1950 : 1700;
+                moleLife = single ? 1700 : 1600;
                 break;
         }
     }
@@ -296,6 +318,14 @@ public class GameView extends View {
                 Ring rg = rit.next();
                 if (now - rg.start > rg.dur) {
                     rit.remove();
+                }
+            }
+            // 过期得分/失误表情特效
+            Iterator<Fx> fit = fxList.iterator();
+            while (fit.hasNext()) {
+                Fx fx = fit.next();
+                if (now - fx.start > fx.dur) {
+                    fit.remove();
                 }
             }
             invalidate();
@@ -437,11 +467,25 @@ public class GameView extends View {
             }
             addRing(h.cx, h.cy, h.r * 1.2f, 320, 0xFFFFD54F, false);
             addRing(x, y, h.r * 0.35f, 260, 0xFFFF5252, false);
+            addFx(FX_HIT, h.cx, h.cy, h.r, 820);
             spawnMole(player, moleLife * 3 / 4);
         } else {
             combo[player] = 0;
             addRing(x, y, viewH * 0.045f, 260, 0xCCFFFFFF, false);
+            addFx(FX_MISS, x, y, viewH * 0.045f, 650);
         }
+    }
+
+    private void addFx(int type, float x, float y, float r, long dur) {
+        Fx fx = new Fx();
+        fx.type = type;
+        fx.x = x;
+        fx.y = y;
+        fx.r = Math.max(r, 24f);
+        fx.start = SystemClock.elapsedRealtime();
+        fx.dur = dur;
+        fx.seed = random.nextInt(1000);
+        fxList.add(fx);
     }
 
     /** 同一个 strokeKey 首次 DOWN 返回 true；持续收到的 state=1 不重复计为点触。 */
@@ -527,6 +571,19 @@ public class GameView extends View {
             canvas.drawCircle(rg.x, rg.y, radius, paint);
         }
 
+        // 得分/失误表情特效
+        for (Fx fx : fxList) {
+            float t = (now - fx.start) / (float) fx.dur;
+            if (t < 0 || t > 1) {
+                continue;
+            }
+            if (fx.type == FX_HIT) {
+                drawHitFx(canvas, fx, t, density);
+            } else {
+                drawMissFx(canvas, fx, t, density);
+            }
+        }
+
         // HUD
         textPaint.setFakeBoldText(false);
         textPaint.setTextAlign(Paint.Align.LEFT);
@@ -572,6 +629,146 @@ public class GameView extends View {
             return 0;
         }
         return Math.round(hits[player] * 100f / taps[player]);
+    }
+
+    // ---------------- 得分 / 失误 表情特效 ----------------
+
+    /** 命中：绿色笑脸弹出 + 星星迸发 + “+1”上浮。 */
+    private void drawHitFx(Canvas canvas, Fx fx, float t, float density) {
+        // 弹出曲线：前 18% 快速放大并略微过冲，之后缓慢回落
+        float pop;
+        if (t < 0.18f) {
+            float k = t / 0.18f;
+            pop = 0.3f + 1.0f * (1f - (1f - k) * (1f - k));
+        } else {
+            float k = (t - 0.18f) / 0.82f;
+            pop = 1.3f - 0.3f * k;
+        }
+        float alpha = t < 0.65f ? 1f : Math.max(0f, 1f - (t - 0.65f) / 0.35f);
+        float cx = fx.x;
+        float cy = fx.y - fx.r * 0.15f * t;
+
+        // 底部光晕
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor(withAlpha(0xFFFFEB3B, 0.28f * alpha));
+        canvas.drawCircle(cx, cy, fx.r * 1.15f * pop, fxPaint);
+
+        // 星星迸发（6 颗，向外飞散并旋转）
+        for (int i = 0; i < 6; i++) {
+            float base = (fx.seed * 37 + i * 60) % 360;
+            double ang = Math.toRadians(base + 40 * t);
+            float dist = fx.r * (0.55f + 0.75f * (float) Math.sqrt(t));
+            float sx = cx + (float) Math.cos(ang) * dist;
+            float sy = cy + (float) Math.sin(ang) * dist * 0.85f;
+            float sr = fx.r * (0.24f - 0.10f * t);
+            float rot = (base + 120 * t);
+            fxPaint.setColor(withAlpha(i % 2 == 0 ? 0xFFFFD54F : 0xFFFFF176, alpha));
+            drawStar(canvas, sx, sy, sr, sr * 0.45f, rot, fxPaint);
+        }
+
+        // 笑脸圆盘
+        float sr = fx.r * 0.58f * pop;
+        fxPaint.setColor(withAlpha(0xFF43D17A, alpha));
+        canvas.drawCircle(cx, cy, sr, fxPaint);
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeCap(Paint.Cap.ROUND);
+        fxPaint.setStrokeWidth(Math.max(2f, sr * 0.11f));
+        fxPaint.setColor(withAlpha(0xFFFFFFFF, alpha));
+        canvas.drawCircle(cx, cy, sr * 0.94f, fxPaint);
+        // 眼睛（笑眼：向上弯的弧）
+        float ex = sr * 0.32f;
+        float ey = cy - sr * 0.18f;
+        float er = sr * 0.16f;
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeWidth(Math.max(2f, sr * 0.12f));
+        fxRect.set(cx - ex - er, ey - er, cx - ex + er, ey + er);
+        canvas.drawArc(fxRect, 200, 140, false, fxPaint);
+        fxRect.set(cx + ex - er, ey - er, cx + ex + er, ey + er);
+        canvas.drawArc(fxRect, 200, 140, false, fxPaint);
+        // 大笑嘴（下弯的大弧）
+        fxRect.set(cx - sr * 0.42f, cy - sr * 0.1f, cx + sr * 0.42f, cy + sr * 0.58f);
+        canvas.drawArc(fxRect, 15, 150, false, fxPaint);
+
+        // “+1” 上浮
+        fxTextPaint.setColor(withAlpha(0xFFFFF176, alpha));
+        fxTextPaint.setTextAlign(Paint.Align.CENTER);
+        fxTextPaint.setFakeBoldText(true);
+        fxTextPaint.setTextSize(Math.max(18f, fx.r * 0.72f));
+        canvas.drawText("+1", cx, cy - fx.r * (0.85f + 0.55f * t), fxTextPaint);
+    }
+
+    /** 失误：橙红色沮丧哭脸弹出并淡出。 */
+    private void drawMissFx(Canvas canvas, Fx fx, float t, float density) {
+        float pop;
+        if (t < 0.2f) {
+            float k = t / 0.2f;
+            pop = 0.35f + 0.85f * (1f - (1f - k) * (1f - k));
+        } else {
+            pop = 1.2f - 0.2f * ((t - 0.2f) / 0.8f);
+        }
+        float alpha = t < 0.6f ? 1f : Math.max(0f, 1f - (t - 0.6f) / 0.4f);
+        float cx = fx.x;
+        float cy = fx.y + fx.r * 0.25f * t;
+        float sr = fx.r * 0.72f * pop;
+
+        // 圆脸
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor(withAlpha(0xFFFF7043, alpha));
+        canvas.drawCircle(cx, cy, sr, fxPaint);
+        fxPaint.setStyle(Paint.Style.STROKE);
+        fxPaint.setStrokeCap(Paint.Cap.ROUND);
+        fxPaint.setStrokeWidth(Math.max(2f, sr * 0.1f));
+        fxPaint.setColor(withAlpha(0xFFFFFFFF, alpha));
+        canvas.drawCircle(cx, cy, sr * 0.94f, fxPaint);
+
+        // 难过的眼睛（向下弯的弧）+ 八字眉
+        float ex = sr * 0.3f;
+        float ey = cy - sr * 0.15f;
+        float er = sr * 0.15f;
+        fxPaint.setStrokeWidth(Math.max(2f, sr * 0.11f));
+        fxRect.set(cx - ex - er, ey - er, cx - ex + er, ey + er);
+        canvas.drawArc(fxRect, 20, 140, false, fxPaint);
+        fxRect.set(cx + ex - er, ey - er, cx + ex + er, ey + er);
+        canvas.drawArc(fxRect, 20, 140, false, fxPaint);
+        // 八字眉
+        fxPaint.setStrokeWidth(Math.max(1.5f, sr * 0.08f));
+        canvas.drawLine(cx - sr * 0.48f, cy - sr * 0.52f, cx - sr * 0.14f, cy - sr * 0.36f, fxPaint);
+        canvas.drawLine(cx + sr * 0.48f, cy - sr * 0.52f, cx + sr * 0.14f, cy - sr * 0.36f, fxPaint);
+        // 向下弯的嘴
+        fxPaint.setStrokeWidth(Math.max(2f, sr * 0.11f));
+        fxRect.set(cx - sr * 0.36f, cy + sr * 0.2f, cx + sr * 0.36f, cy + sr * 0.62f);
+        canvas.drawArc(fxRect, 200, 140, false, fxPaint);
+        // 泪滴
+        fxPaint.setStyle(Paint.Style.FILL);
+        fxPaint.setColor(withAlpha(0xFF81D4FA, alpha));
+        float tx = cx + sr * 0.42f;
+        float ty = cy + sr * (0.05f + 0.35f * t);
+        canvas.drawCircle(tx, ty, sr * 0.11f, fxPaint);
+    }
+
+    private static int withAlpha(int color, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(255 * alpha)));
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
+
+    private void drawStar(Canvas canvas, float cx, float cy, float outer, float inner, float rotDeg,
+                          Paint p) {
+        starPath.reset();
+        double base = Math.toRadians(rotDeg - 90);
+        for (int i = 0; i < 10; i++) {
+            float rad = (i % 2 == 0) ? outer : inner;
+            double ang = base + i * Math.PI / 5.0;
+            float px = cx + (float) (Math.cos(ang) * rad);
+            float py = cy + (float) (Math.sin(ang) * rad);
+            if (i == 0) {
+                starPath.moveTo(px, py);
+            } else {
+                starPath.lineTo(px, py);
+            }
+        }
+        starPath.close();
+        p.setStyle(Paint.Style.FILL);
+        canvas.drawPath(starPath, p);
     }
 
     private void drawMole(Canvas canvas, float cx, float cy, float r, float density) {
