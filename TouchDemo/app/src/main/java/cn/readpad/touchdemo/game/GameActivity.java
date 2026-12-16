@@ -151,19 +151,14 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         desc.setPadding(0, dp(10), 0, dp(30));
         overlay.addView(desc);
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
+        // 2×2 网格：第一行 拼音、数学；第二行 打地鼠、更多
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setGravity(Gravity.CENTER);
 
-        View moleCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_mole,
-                "打地鼠", "点触反应 · 单人 / 双人PK", true);
-        moleCard.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPage(PAGE_SETUP);
-            }
-        });
-        row.addView(moleCard, cardLp());
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER);
 
         View pinyinCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_pinyin,
                 "拼音闯关", "看字拼拼音 · 一年级", true);
@@ -173,7 +168,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
                 startActivity(new android.content.Intent(GameActivity.this, PinyinActivity.class));
             }
         });
-        row.addView(pinyinCard, cardLp());
+        row1.addView(pinyinCard, gridCardLp());
 
         View mathCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_math,
                 "数学天平", "拖数字平衡天平 · 20以内加减", true);
@@ -183,11 +178,28 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
                 startActivity(new android.content.Intent(GameActivity.this, MathActivity.class));
             }
         });
-        row.addView(mathCard, cardLp());
+        row1.addView(mathCard, gridCardLp());
+        grid.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER);
+        row2.setPadding(0, dp(14), 0, 0);
+
+        View moleCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_mole,
+                "打地鼠", "点触反应 · 单人 / 双人PK", true);
+        moleCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showPage(PAGE_SETUP);
+            }
+        });
+        row2.addView(moleCard, gridCardLp());
 
         View moreCard = makeGameCard(0, "更多游戏", "敬请期待", false);
-        row.addView(moreCard, cardLp());
-        overlay.addView(row);
+        row2.addView(moreCard, gridCardLp());
+        grid.addView(row2);
+        overlay.addView(grid);
 
         TextView hint = new TextView(this);
         hint.setText("方向键：选择　OK / 点击：进入　返回键：回主页");
@@ -197,7 +209,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         hint.setPadding(0, dp(30), 0, 0);
         overlay.addView(hint);
 
-        listCard = moleCard;
+        listCard = pinyinCard;
         return overlay;
     }
 
@@ -465,6 +477,15 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
                 dp(310), dp(230));
         lp.leftMargin = dp(16);
         lp.rightMargin = dp(16);
+        return lp;
+    }
+
+    /** 2×2 网格的卡片尺寸（1280×720dp 屏：2 列 × 450×250dp 可完整放下）。 */
+    private LinearLayout.LayoutParams gridCardLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                dp(450), dp(250));
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
         return lp;
     }
 
