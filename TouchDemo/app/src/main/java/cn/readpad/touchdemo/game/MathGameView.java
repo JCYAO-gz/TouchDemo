@@ -876,11 +876,6 @@ public class MathGameView extends View {
         // 玩法示意动画：左边 1+2，从下方选项把 3 拖进右边问号槽，出现笑脸
         drawListDemo(canvas, SystemClock.elapsedRealtime());
 
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(COL_DIM);
-        textPaint.setTextSize(viewW * 0.017f);
-        canvas.drawText("有时右边是  ? + ?  ，要拖两个数字哦", viewW * 0.5f, viewH * 0.645f, textPaint);
-
         fillRound(canvas, startRect, 18, 0xFF1E88E5);
         strokeRound(canvas, startRect, 18, 3, COL_BLUE);
         textPaint.setColor(COL_TEXT);
