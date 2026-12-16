@@ -47,13 +47,12 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
 
     private static final String AUTO_DEVICE_LABEL = "自动识别所有 HID";
 
-    /** 工具栏顺序：画布、颜色、粗细三个下拉列表，其后清屏、退出。 */
+    /** 工具栏顺序：画布、颜色、粗细三个下拉列表，其后清屏。 */
     private static final int TOOL_CANVAS = 0;
     private static final int TOOL_COLOR = 1;
     private static final int TOOL_WIDTH = 2;
     private static final int TOOL_CLEAR = 3;
-    private static final int TOOL_EXIT = 4;
-    private static final int TOOL_COUNT = 5;
+    private static final int TOOL_COUNT = 4;
 
     private static final String PREF_UI = "board_ui";
     /** 旧版网格开关布尔值，仅用于迁移到画布选择。 */
@@ -346,13 +345,9 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
 
         toolButtons[TOOL_CLEAR] = makeToolButton("清屏");
         toolButtons[TOOL_CLEAR].setOnClickListener(v -> onToolClicked(TOOL_CLEAR));
-        toolbar.addView(toolButtons[TOOL_CLEAR], toolLp());
-
-        toolButtons[TOOL_EXIT] = makeToolButton("退出");
-        toolButtons[TOOL_EXIT].setOnClickListener(v -> exitBoard());
-        LinearLayout.LayoutParams exitLp = toolLp();
-        exitLp.rightMargin = 0;
-        toolbar.addView(toolButtons[TOOL_EXIT], exitLp);
+        LinearLayout.LayoutParams clearLp = toolLp();
+        clearLp.rightMargin = 0;
+        toolbar.addView(toolButtons[TOOL_CLEAR], clearLp);
 
         updateToolButtonLabels();
 
@@ -419,8 +414,6 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
             if (drawView != null) {
                 drawView.clearBoard();
             }
-        } else if (tool == TOOL_EXIT) {
-            exitBoard();
         } else {
             showDropdown(tool);
         }
