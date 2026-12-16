@@ -978,9 +978,11 @@ public class MathGameView extends View {
                 textPaint.setColor(slotCol);
                 textPaint.setTextSize(sr.height() * 0.56f);
                 canvas.drawText("?", sr.centerX(), sr.centerY() + sr.height() * 0.20f, textPaint);
-                textPaint.setColor(withAlpha(slotCol, 220));
-                textPaint.setTextSize(Math.min(sr.width() * 0.30f, viewW * 0.014f));
-                canvas.drawText("放这里", sr.centerX(), sr.bottom + viewH * 0.030f, textPaint);
+                if (isFirstLevel() && !userHasDragged) {
+                    textPaint.setColor(withAlpha(slotCol, 220));
+                    textPaint.setTextSize(Math.min(sr.width() * 0.30f, viewW * 0.014f));
+                    canvas.drawText("放这里", sr.centerX(), sr.bottom + viewH * 0.030f, textPaint);
+                }
             }
         }
         canvas.restore();
@@ -1010,7 +1012,9 @@ public class MathGameView extends View {
         }
 
         // 下方选项块：虚线“可拖拽块”样式 + 手指图标，和可点击按钮区分开
-        boolean demoing = !userHasDragged && feedback == 0 && !options.isEmpty();
+        // 拖动演示只在第一关（且还没拖过）播放，后续关卡不再引导
+        boolean guide = isFirstLevel() && !userHasDragged;
+        boolean demoing = guide && feedback == 0 && !options.isEmpty();
         long idle = demoing ? (now / 1000L) : 0;
         int demoIdx = demoing ? (int) (idle % options.size()) : -1;
         int demoPhase = demoing ? (int) ((now % 1000L) * 5 / 1000) : 0;
@@ -1038,9 +1042,9 @@ public class MathGameView extends View {
             drawDragDemo(canvas, demoIdx, demoPhase, now);
         }
 
-        // 拖动引导虚线（没拖过时更明显，拖过之后变淡）
-        if (feedback == 0 && viewW > 0 && !slotRects[0].isEmpty()) {
-            int guideAlpha = userHasDragged ? 38 : 105;
+        // 拖动引导虚线：只在第一关显示，拖过一次后消失
+        if (guide && feedback == 0 && viewW > 0 && !slotRects[0].isEmpty()) {
+            int guideAlpha = 105;
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(3);
             paint.setPathEffect(new DashPathEffect(new float[]{10, 10}, -now / 30f));
@@ -1180,6 +1184,11 @@ public class MathGameView extends View {
         fillRound(canvas, rect, h * 0.075f, color);
         rect.set(fx + sw * 0.22f, fy + h * 0.10f, fx + sw * 0.22f + h * 0.20f, fy + h * 0.32f);
         fillRound(canvas, rect, h * 0.09f, color);
+    }
+
+    /** 是否第一关（拖动演示等引导只在这一关显示）。 */
+    private boolean isFirstLevel() {
+        return level == 0;
     }
 
     private boolean isGhostDrag(Option o, long now) {
