@@ -32,6 +32,8 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 import cn.readpad.touchdemo.R;
+import cn.readpad.touchdemo.core.BackButton;
+import cn.readpad.touchdemo.core.BackButtonView;
 import cn.readpad.touchdemo.core.DevicePrefs;
 import cn.readpad.touchdemo.core.HidInputReader;
 import cn.readpad.touchdemo.core.HidrawAutoReader;
@@ -72,6 +74,9 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
     private static final int[] WIDTH_DOT_DP = {6, 10, 16};
 
     private DrawView drawView;
+    /** 左上角统一的“返回”按钮（与其它页面同位置同样式）。 */
+    private BackButtonView backButton;
+    private final BackButton backTouch = new BackButton();
     private TextView hud;
     private TextView titleView;
     private LinearLayout toolbar;
@@ -311,6 +316,15 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         tp.setMargins(dp(16), dp(18), dp(16), dp(16));
         root.addView(title, tp);
+
+        // 左上角统一返回按钮
+        backButton = new BackButtonView(this, new Runnable() {
+            @Override
+            public void run() {
+                exitBoard();
+            }
+        });
+        root.addView(backButton, BackButton.layoutParams(this));
 
         // 右上角工具：画布/颜色/粗细三个下拉列表 + 清屏，遥控器与鼠标（含电视原生指针）均可操作
         toolbar = new LinearLayout(this);
@@ -717,6 +731,9 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
     }
 
     private void updateToolbarColors() {
+        if (backButton != null) {
+            backButton.setDarkInk(lightCanvas());
+        }
         int textColor = lightCanvas() ? 0xFF222222 : Color.WHITE;
         int normalBg = lightCanvas() ? 0x22000000 : 0x33FFFFFF;
         for (int i = 0; i < toolButtons.length; i++) {
@@ -760,6 +777,7 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         if (reader != null) {
             reader.stop();
         }
+        backTouch.reset();
         super.onStop();
     }
 
@@ -925,9 +943,24 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
 
     @Override
     public void onTouchPoint(int sourceId, TouchPoint point) {
-        if (drawView != null) {
-            drawView.addPoint(point);
+        if (drawView == null) {
+            return;
         }
+        // 左上角返回按钮优先响应，落在按钮上的按压不画到画布上
+        int r = backTouch.onTouchPoint(point, drawView.getWidth(), drawView.getHeight());
+        if (r == BackButton.PRESSED) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    exitBoard();
+                }
+            });
+            return;
+        }
+        if (r == BackButton.HOLDING) {
+            return;
+        }
+        drawView.addPoint(point);
     }
 
     @Override

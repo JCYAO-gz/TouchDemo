@@ -10,6 +10,8 @@ import android.graphics.Typeface;
 import android.os.SystemClock;
 import android.view.View;
 
+import cn.readpad.touchdemo.core.BackButton;
+
 /**
  * PPT 控制模块的画面层：全部由 Canvas 代码绘制（约 10 页示例幻灯片），
  * 支持 缩略图条 / 结束放映 / 黑屏 / 操作提示 等状态显示。
@@ -73,6 +75,8 @@ public class SlideView extends View {
     };
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint btnPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint btnTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
 
     private volatile int page = 0;
@@ -86,6 +90,7 @@ public class SlideView extends View {
         super(context);
         setFocusable(false);
         setClickable(false);
+        btnTextPaint.setTypeface(Typeface.DEFAULT_BOLD);
     }
 
     // ---------------- 状态接口 ----------------
@@ -157,7 +162,9 @@ public class SlideView extends View {
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTextSize(h * 0.028f);
             paint.setTypeface(Typeface.DEFAULT);
-            canvas.drawText("轻触屏幕 恢复显示", w / 2f, h * 0.955f, paint);
+            canvas.drawText("轻触屏幕 恢复显示 · 左上角返回退出", w / 2f, h * 0.955f, paint);
+            // 黑屏时仍保留左上角返回按钮，便于直接退出
+            BackButton.draw(canvas, btnPaint, btnTextPaint, w, h);
             return;
         }
 
@@ -190,7 +197,7 @@ public class SlideView extends View {
         paint.setTextSize(h * 0.032f);
         paint.setColor(DIM);
         paint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("PPT 控制演示", marginX, h * 0.052f, paint);
+        canvas.drawText("PPT 控制演示", w * 0.155f, h * 0.052f, paint);
         paint.setColor(ACCENT);
         paint.setTextAlign(Paint.Align.RIGHT);
         canvas.drawText((page + 1) + " / " + PAGE_COUNT, w - marginX, h * 0.052f, paint);
@@ -200,7 +207,7 @@ public class SlideView extends View {
         paint.setTextSize(h * 0.026f);
         paint.setColor(0xA08FA3B5);
         paint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("滑动或点击两侧：翻页 · 顶部：缩略图 · 左下：结束放映 · 右下：黑屏 · 返回键：退出",
+        canvas.drawText("滑动或点击两侧：翻页 · 顶部：缩略图 · 左上角：返回 · 左下：结束放映 · 右下：黑屏",
                 w / 2f, h * 0.945f, paint);
 
         // 缩略图条
@@ -240,6 +247,9 @@ public class SlideView extends View {
             paint.setColor((alpha << 24) | 0xFFFFFF);
             canvas.drawText(toast, w / 2f, h * 0.5f, paint);
         }
+
+        // 左上角统一返回按钮（叠在缩略图 / 结束遮罩之上）
+        BackButton.draw(canvas, btnPaint, btnTextPaint, w, h);
     }
 
     private void drawThumbs(Canvas canvas, float w, float h, float slideW, float slideH) {

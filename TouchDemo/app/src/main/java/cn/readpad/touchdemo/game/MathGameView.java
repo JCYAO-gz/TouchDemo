@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 
+import cn.readpad.touchdemo.core.BackButton;
 import cn.readpad.touchdemo.core.TouchPoint;
 
 /**
@@ -36,6 +37,7 @@ public class MathGameView extends View {
     private static final long HIT_FX_MS = 900;
     private static final long MISS_FX_MS = 650;
     private static final long WRONG_LOCK_MS = 950;
+    private static final long TAP_GUARD_MS = 160;
 
     public static final int PAGE_LIST = 0;
     public static final int PAGE_GAME = 1;
@@ -61,9 +63,9 @@ public class MathGameView extends View {
         void onAllClear(int score);
     }
 
-    /** 由 Activity 实现：点“返回”按钮或返回键时回到列表页。 */
+    /** 由 Activity 实现：点左上角“返回”按钮时触发（列表页退出，其余页面回列表）。 */
     public interface Navigator {
-        void onBackToList();
+        void onBack();
     }
 
     private static final class Question {
@@ -150,6 +152,7 @@ public class MathGameView extends View {
     private long feedbackAt;
     private long nextLevelAt;
     private long wrongUntil;
+    private long lastPageTapAt;
     private boolean guessUsed = false;
 
     private boolean running;
@@ -168,7 +171,6 @@ public class MathGameView extends View {
     private final RectF rightPan = new RectF();
     private float rowCardW;
     private float rowCardH;
-    private final RectF backRect = new RectF();
     private final RectF startRect = new RectF();
     private final RectF againRect = new RectF();
     private final RectF listRect = new RectF();
@@ -398,8 +400,6 @@ public class MathGameView extends View {
                 pivotX + beamL + viewW * 0.15f, panTopY + panH);
         rightCx = rightPan.centerX();
 
-        backRect.set(viewW * 0.030f, viewH * 0.030f,
-                viewW * 0.030f + viewW * 0.105f, viewH * 0.030f + viewH * 0.078f);
         startRect.set(viewW * 0.5f - viewW * 0.16f, viewH * 0.700f,
                 viewW * 0.5f + viewW * 0.16f, viewH * 0.700f + viewH * 0.115f);
         againRect.set(viewW * 0.5f - viewW * 0.23f, viewH * 0.660f,
@@ -574,6 +574,10 @@ public class MathGameView extends View {
             if (lastSeen != null && now - lastSeen <= STROKE_TIMEOUT_MS) {
                 return;
             }
+            if (now - lastPageTapAt < TAP_GUARD_MS) {
+                return; // 去抖：一次快速点按被识别成两次时，避免连退两级
+            }
+            lastPageTapAt = now;
             handlePageTap(x, y);
             return;
         }
@@ -589,12 +593,8 @@ public class MathGameView extends View {
         if (lastSeen != null && now - lastSeen <= STROKE_TIMEOUT_MS) {
             return;
         }
-        if (backRect.contains(x, y)) {
-            if (listener instanceof Navigator) {
-                ((Navigator) listener).onBackToList();
-            } else {
-                showList();
-            }
+        if (BackButton.hit(x, y, viewW, viewH)) {
+            goBack();
             return;
         }
         if (feedback != 0) {
@@ -603,6 +603,16 @@ public class MathGameView extends View {
         Option hit = findOptionAt(x, y);
         if (hit != null) {
             beginDrag(hidDrags, key, hit, x, y);
+        }
+    }
+
+    /** 左上角返回：列表页回上一级（退出），对局/结算页回到列表。 */
+    private void goBack() {
+        lastPageTapAt = SystemClock.elapsedRealtime();
+        if (listener instanceof Navigator) {
+            ((Navigator) listener).onBack();
+        } else if (page != PAGE_LIST) {
+            showList();
         }
     }
 
@@ -615,12 +625,8 @@ public class MathGameView extends View {
             if (page == PAGE_LIST || page == PAGE_DONE) {
                 handlePageTap(x, y);
             } else if (page == PAGE_GAME) {
-                if (backRect.contains(x, y)) {
-                    if (listener instanceof Navigator) {
-                        ((Navigator) listener).onBackToList();
-                    } else {
-                        showList();
-                    }
+                if (BackButton.hit(x, y, viewW, viewH)) {
+                    goBack();
                 } else if (feedback == 0) {
                     Option hit = findOptionAt(x, y);
                     if (hit != null) {
@@ -665,13 +671,13 @@ public class MathGameView extends View {
     }
 
     private void handlePageTap(float x, float y) {
+        if (BackButton.hit(x, y, viewW, viewH)) {
+            goBack();
+            return;
+        }
         if (page == PAGE_LIST) {
             if (startRect.contains(x, y)) {
                 startGame();
-            } else if (backRect.contains(x, y)) {
-                if (listener instanceof Navigator) {
-                    ((Navigator) listener).onBackToList();
-                }
             }
             return;
         }
@@ -679,11 +685,7 @@ public class MathGameView extends View {
             if (againRect.contains(x, y)) {
                 startGame();
             } else if (listRect.contains(x, y)) {
-                if (listener instanceof Navigator) {
-                    ((Navigator) listener).onBackToList();
-                } else {
-                    showList();
-                }
+                goBack();
             }
         }
     }
@@ -709,10 +711,8 @@ public class MathGameView extends View {
                     || keyCode == KeyEvent.KEYCODE_SPACE) {
                 if (doneFocus == 0) {
                     startGame();
-                } else if (listener instanceof Navigator) {
-                    ((Navigator) listener).onBackToList();
                 } else {
-                    showList();
+                    goBack();
                 }
                 return true;
             }
@@ -855,12 +855,8 @@ public class MathGameView extends View {
         textPaint.setTextSize(viewW * 0.030f);
         canvas.drawText(String.valueOf(score), viewW * 0.955f, viewH * 0.072f, textPaint);
 
-        fillRound(canvas, backRect, 12, 0x33FFFFFF);
-        strokeRound(canvas, backRect, 12, 2, 0x55FFFFFF);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(COL_TEXT);
-        textPaint.setTextSize(viewW * 0.016f);
-        canvas.drawText("返回", backRect.centerX(), backRect.centerY() + viewW * 0.006f, textPaint);
+        // 左上角统一返回按钮
+        BackButton.draw(canvas, paint, textPaint, viewW, viewH);
     }
 
     private void drawListPage(Canvas canvas) {
@@ -884,8 +880,11 @@ public class MathGameView extends View {
 
         textPaint.setColor(0xFF607282);
         textPaint.setTextSize(viewW * 0.013f);
-        canvas.drawText("共 " + QUESTIONS.length + " 关 · 答错可重试 · 返回键：返回游戏列表",
+        canvas.drawText("共 " + QUESTIONS.length + " 关 · 答错可重试 · 左上角返回游戏列表",
                 viewW * 0.5f, viewH * 0.92f, textPaint);
+
+        // 左上角统一返回按钮
+        BackButton.draw(canvas, paint, textPaint, viewW, viewH);
 
         // 示意动画循环播放
         postInvalidateOnAnimation();
@@ -1086,6 +1085,9 @@ public class MathGameView extends View {
             textPaint.setTextSize(viewW * 0.022f);
             canvas.drawText(i == 0 ? "再玩一次" : "返回列表", r.centerX(), r.centerY() + viewW * 0.007f, textPaint);
         }
+
+        // 左上角统一返回按钮
+        BackButton.draw(canvas, paint, textPaint, viewW, viewH);
     }
 
     private void drawGamePage(Canvas canvas, long now) {

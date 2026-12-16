@@ -31,12 +31,15 @@ public final class DebugInject {
 
     /** 由 Activity 在 onCreate 注册、onDestroy 注销。 */
     public static BroadcastReceiver register(Context context, final Handler handler) {
+        // 只认注册时所属 Activity 的 reader：返回栈中已停止的旧页面仍会收到广播，
+        // 但它们的 reader 已不是当前 reader，直接忽略，避免一次广播被重复注入。
+        final HidInputReader myReader = reader;
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent intent) {
                 String action = intent.getAction();
                 HidInputReader r = reader;
-                if (r == null) {
+                if (r == null || r != myReader) {
                     return;
                 }
                 if (ACTION_DEBUG_HEX.equals(action)) {

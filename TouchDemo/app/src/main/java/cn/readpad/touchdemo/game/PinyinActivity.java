@@ -102,8 +102,13 @@ public class PinyinActivity extends Activity
     }
 
     @Override
-    public void onBackToList() {
-        showList();
+    public void onBack() {
+        // 列表页的左上角返回 = 退出到游戏列表；其余页面 = 回到拼音列表
+        if (view != null && view.getPage() == PinyinGameView.PAGE_LIST) {
+            finish();
+        } else {
+            showList();
+        }
     }
 
     // ---------------- 生命周期 ----------------

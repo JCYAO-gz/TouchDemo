@@ -29,6 +29,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import cn.readpad.touchdemo.core.BackButton;
+import cn.readpad.touchdemo.core.BackButtonView;
 import cn.readpad.touchdemo.core.DebugInject;
 import cn.readpad.touchdemo.core.HidInputReader;
 import cn.readpad.touchdemo.core.HidrawAutoReader;
@@ -64,6 +66,8 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
     private LinearLayout root;
     private SurfaceView surfaceView;
     private VideoOverlayView overlay;
+    private BackButtonView backButton;
+    private final BackButton backTouch = new BackButton();
     private MediaPlayer player;
     private AudioManager audioManager;
     private boolean surfaceReady;
@@ -108,6 +112,15 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         overlay = new VideoOverlayView(this);
         videoArea.addView(overlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 左上角统一返回按钮（叠在视频与遮罩之上）
+        backButton = new BackButtonView(this, new Runnable() {
+            @Override
+            public void run() {
+                finish();
+            }
+        });
+        videoArea.addView(backButton, BackButton.layoutParams(this));
 
         root.addView(videoArea, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -186,6 +199,7 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             reader.stop();
         }
         clearHolds();
+        backTouch.reset();
         releasePlayer();
         super.onStop();
     }
@@ -551,6 +565,14 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
     }
 
     private void handlePoint(TouchPoint p) {
+        int back = backTouch.onTouchPoint(p, root.getWidth(), root.getHeight());
+        if (back == BackButton.PRESSED) {
+            finish();
+            return;
+        }
+        if (back == BackButton.HOLDING) {
+            return;
+        }
         long key = p.strokeKey();
         if (p.state == 0) {
             Ctrl c = activeHolds.remove(key);

@@ -100,8 +100,13 @@ public class MathActivity extends Activity
     }
 
     @Override
-    public void onBackToList() {
-        showList();
+    public void onBack() {
+        // 列表页的左上角返回 = 退出到游戏列表；其余页面 = 回到数学列表
+        if (view != null && view.getPage() == MathGameView.PAGE_LIST) {
+            finish();
+        } else {
+            showList();
+        }
     }
 
     // ---------------- 生命周期 ----------------

@@ -604,12 +604,13 @@ public class GameView extends View {
         long remainSec = Math.max(0, (GAME_DURATION_MS - (now - startAt) + 999) / 1000);
         if (players == 2) {
             textPaint.setColor(0xFF4FC3F7);
-            canvas.drawText("左方  " + scores[0], viewW * 0.03f, viewH * 0.075f, textPaint);
+            // 让开左上角统一的返回按钮
+            canvas.drawText("左方  " + scores[0], viewW * 0.155f, viewH * 0.075f, textPaint);
             textPaint.setColor(0xFFFF8A65);
             textPaint.setTextAlign(Paint.Align.RIGHT);
             canvas.drawText("右方  " + scores[1], viewW * 0.97f, viewH * 0.075f, textPaint);
         } else {
-            canvas.drawText("得分  " + scores[0], viewW * 0.03f, viewH * 0.075f, textPaint);
+            canvas.drawText("得分  " + scores[0], viewW * 0.155f, viewH * 0.075f, textPaint);
         }
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(remainSec <= 5 ? 0xFFFF5252 : COL_TEXT);
@@ -633,7 +634,7 @@ public class GameView extends View {
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(0xFF607282);
         textPaint.setTextSize(Math.max(11f, 12f * density));
-        canvas.drawText("多点同时拍打 · 返回键：返回菜单", viewW * 0.5f, viewH - 14 * density, textPaint);
+        canvas.drawText("多点同时拍打 · 左上角：返回菜单", viewW * 0.5f, viewH - 14 * density, textPaint);
     }
 
     private int rate(int player) {

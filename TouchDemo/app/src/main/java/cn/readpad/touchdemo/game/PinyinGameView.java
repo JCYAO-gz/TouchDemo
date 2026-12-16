@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 
+import cn.readpad.touchdemo.core.BackButton;
 import cn.readpad.touchdemo.core.TouchPoint;
 
 /**
@@ -60,9 +61,9 @@ public class PinyinGameView extends View {
         void onAllClear(int score);
     }
 
-    /** 由 Activity 实现：游戏中点“返回”按钮时回到列表页。 */
+    /** 由 Activity 实现：点左上角“返回”按钮时触发（列表页退出，其余页面回列表）。 */
     public interface Navigator {
-        void onBackToList();
+        void onBack();
     }
 
     private static final class Word {
@@ -186,7 +187,6 @@ public class PinyinGameView extends View {
     private int viewH;
 
     // 各区域矩形（onSizeChanged 时计算）
-    private final RectF backRect = new RectF();
     private final RectF skipRect = new RectF();
     private final RectF confirmRect = new RectF();
     private final RectF startRect = new RectF();
@@ -459,8 +459,6 @@ public class PinyinGameView extends View {
         if (viewW <= 0 || viewH <= 0) {
             return;
         }
-        backRect.set(viewW * 0.030f, viewH * 0.030f,
-                viewW * 0.030f + viewW * 0.105f, viewH * 0.030f + viewH * 0.078f);
         confirmRect.set(viewW * 0.5f - viewW * 0.16f, viewH * 0.820f,
                 viewW * 0.5f + viewW * 0.16f, viewH * 0.820f + viewH * 0.105f);
         skipRect.set(viewW * 0.84f - viewW * 0.085f, viewH * 0.820f,
@@ -552,7 +550,21 @@ public class PinyinGameView extends View {
         return true;
     }
 
+    /** 左上角返回：列表页回上一级（退出），对局/结算页回到列表。 */
+    private void goBack() {
+        if (listener instanceof Navigator) {
+            ((Navigator) listener).onBack();
+        } else if (page != PAGE_LIST) {
+            showList();
+        }
+    }
+
     private void handleTap(float x, float y) {
+        // 左上角统一返回按钮在所有页面（含作答反馈动画期间）都可点
+        if (BackButton.hit(x, y, viewW, viewH)) {
+            goBack();
+            return;
+        }
         if (page == PAGE_LIST) {
             if (startRect.contains(x, y)) {
                 startGame();
@@ -563,11 +575,7 @@ public class PinyinGameView extends View {
             if (againRect.contains(x, y)) {
                 startGame();
             } else if (listRect.contains(x, y)) {
-                if (listener instanceof Navigator) {
-                    ((Navigator) listener).onBackToList();
-                } else {
-                    showList();
-                }
+                goBack();
             }
             return;
         }
@@ -575,14 +583,6 @@ public class PinyinGameView extends View {
             return;
         }
         long now = SystemClock.elapsedRealtime();
-        if (backRect.contains(x, y)) {
-            if (listener instanceof Navigator) {
-                ((Navigator) listener).onBackToList();
-            } else {
-                showList();
-            }
-            return;
-        }
         if (feedback == 2 && now - feedbackAt > WRONG_TIP_MS) {
             feedback = 0; // 提示超时自动恢复作答
         }
@@ -679,8 +679,11 @@ public class PinyinGameView extends View {
 
         textPaint.setColor(0xFF607282);
         textPaint.setTextSize(viewW * 0.013f);
-        canvas.drawText("共 " + WORDS.length + " 关 · 答错可重试 · 返回键：返回游戏列表",
+        canvas.drawText("共 " + WORDS.length + " 关 · 答错可重试 · 左上角返回游戏列表",
                 viewW * 0.5f, viewH * 0.92f, textPaint);
+
+        // 左上角统一返回按钮
+        BackButton.draw(canvas, paint, textPaint, viewW, viewH);
     }
 
     private void drawGamePage(Canvas canvas, long now) {
@@ -723,13 +726,8 @@ public class PinyinGameView extends View {
         textPaint.setTextSize(viewW * 0.030f);
         canvas.drawText(String.valueOf(score), viewW * 0.955f, viewH * 0.072f, textPaint);
 
-        // 返回按钮
-        fillRound(canvas, backRect, 12, 0x33FFFFFF);
-        strokeRound(canvas, backRect, 12, 2, 0x55FFFFFF);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(COL_TEXT);
-        textPaint.setTextSize(viewW * 0.016f);
-        canvas.drawText("返回", backRect.centerX(), backRect.centerY() + viewW * 0.006f, textPaint);
+        // 左上角统一返回按钮
+        BackButton.draw(canvas, paint, textPaint, viewW, viewH);
 
         // 汉字大字
         textPaint.setColor(COL_TEXT);
@@ -949,6 +947,9 @@ public class PinyinGameView extends View {
             textPaint.setTextSize(viewW * 0.022f);
             canvas.drawText(i == 0 ? "再玩一次" : "返回列表", r.centerX(), r.centerY() + viewW * 0.007f, textPaint);
         }
+
+        // 左上角统一返回按钮
+        BackButton.draw(canvas, paint, textPaint, viewW, viewH);
     }
 
     // ---------------- 绘制工具 ----------------

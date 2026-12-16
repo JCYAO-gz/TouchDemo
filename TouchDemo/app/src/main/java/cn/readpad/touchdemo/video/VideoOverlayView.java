@@ -91,7 +91,7 @@ public class VideoOverlayView extends View {
             paint.setFakeBoldText(false);
             paint.setTextSize(14 * d);
             paint.setColor(0xFF8FA3B5);
-            canvas.drawText("按 返回键 退出", w / 2f, h / 2f + 26 * d, paint);
+            canvas.drawText("左上角「返回」或按返回键退出", w / 2f, h / 2f + 26 * d, paint);
             return;
         }
 
@@ -112,7 +112,7 @@ public class VideoOverlayView extends View {
         paint.setTextSize(14 * d);
         paint.setFakeBoldText(false);
         paint.setTextAlign(Paint.Align.LEFT);
-        canvas.drawText("返回键：退出", margin, h - 16 * d, paint);
+        canvas.drawText("左上角「返回」/ 返回键：退出", margin, h - 16 * d, paint);
         paint.setTextAlign(Paint.Align.RIGHT);
         canvas.drawText(formatTime(positionMs) + " / " + formatTime(durationMs)
                 + (playing ? "  ▶ " : "  ❚❚ ") + stateText, w - margin, h - 16 * d, paint);

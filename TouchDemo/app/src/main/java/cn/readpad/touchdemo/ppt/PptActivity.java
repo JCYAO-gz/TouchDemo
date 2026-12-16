@@ -16,6 +16,7 @@ import android.widget.FrameLayout;
 import java.util.HashMap;
 import java.util.Map;
 
+import cn.readpad.touchdemo.core.BackButton;
 import cn.readpad.touchdemo.core.DebugInject;
 import cn.readpad.touchdemo.core.HidInputReader;
 import cn.readpad.touchdemo.core.HidrawAutoReader;
@@ -160,6 +161,12 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
     }
 
     private void handleTap(float nx, float ny) {
+        // 左上角统一返回按钮：任何状态（含黑屏 / 缩略图 / 结束放映）下都优先响应
+        if (BackButton.hitNorm(nx, ny)) {
+            Log.i(TAG, "ppt back button");
+            finish();
+            return;
+        }
         if (slideView.isBlack()) {
             slideView.setBlack(false);
             slideView.showToast("恢复显示");
@@ -253,7 +260,9 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
         }
         float dx = t.lastNx - t.startNx;
         float dy = t.lastNy - t.startNy;
-        boolean isSwipe = Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy) * 1.2f;
+        // 从左上角返回按钮上开始的按压一律按点击处理，不识别为翻页滑动
+        boolean onBack = BackButton.hitNorm(t.startNx, t.startNy);
+        boolean isSwipe = !onBack && Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy) * 1.2f;
         if (isSwipe) {
             Log.i(TAG, "ppt swipe dx=" + dx);
             handleSwipe(dx);

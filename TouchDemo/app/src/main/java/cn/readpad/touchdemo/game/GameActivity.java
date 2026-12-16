@@ -20,6 +20,8 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import cn.readpad.touchdemo.core.BackButton;
+import cn.readpad.touchdemo.core.BackButtonView;
 import cn.readpad.touchdemo.core.DebugInject;
 import cn.readpad.touchdemo.core.HidInputReader;
 import cn.readpad.touchdemo.core.HidrawAutoReader;
@@ -42,6 +44,9 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
     private LinearLayout listOverlay;
     private LinearLayout setupOverlay;
     private LinearLayout resultOverlay;
+    /** 左上角统一的“返回”按钮（四个页面共用，叠在最上层）。 */
+    private BackButtonView backButton;
+    private final BackButton backTouch = new BackButton();
     private TextView resultText;
     private View listCard;
     private Button setupStartBtn;
@@ -116,6 +121,15 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         resultOverlay.setVisibility(View.GONE);
         root.addView(resultOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 左上角统一返回按钮：列表/设置/对局/结算页都显示
+        backButton = new BackButtonView(this, new Runnable() {
+            @Override
+            public void run() {
+                handleBack();
+            }
+        });
+        root.addView(backButton, BackButton.layoutParams(this));
 
         setContentView(root);
 
@@ -202,7 +216,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         overlay.addView(grid);
 
         TextView hint = new TextView(this);
-        hint.setText("方向键：选择　OK / 点击：进入　返回键：回主页");
+        hint.setText("方向键：选择　OK / 点击：进入　左上角 / 返回键：回主页");
         hint.setTextColor(0xFF607282);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         hint.setGravity(Gravity.CENTER);
@@ -346,7 +360,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         overlay.addView(startRow);
 
         TextView hint = new TextView(this);
-        hint.setText("方向键：选择　OK / 点击：确认　返回键：返回游戏列表");
+        hint.setText("方向键：选择　OK / 点击：确认　左上角 / 返回键：返回游戏列表");
         hint.setTextColor(0xFF607282);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         hint.setGravity(Gravity.CENTER);
@@ -631,6 +645,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         if (audio != null) {
             audio.pause();
         }
+        backTouch.reset();
         super.onStop();
     }
 
@@ -667,20 +682,25 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         }
     }
 
+    /** 统一返回逻辑（左上角返回按钮与返回键共用）。 */
+    private void handleBack() {
+        if (currentPage == PAGE_RESULT) {
+            showPage(PAGE_SETUP);
+        } else if (currentPage == PAGE_SETUP || currentPage == PAGE_GAME) {
+            gameView.stop();
+            if (audio != null) {
+                audio.stopBgm();
+            }
+            showPage(PAGE_LIST);
+        } else {
+            finish();
+        }
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (currentPage == PAGE_RESULT) {
-                showPage(PAGE_SETUP);
-            } else if (currentPage == PAGE_SETUP || currentPage == PAGE_GAME) {
-                gameView.stop();
-                if (audio != null) {
-                    audio.stopBgm();
-                }
-                showPage(PAGE_LIST);
-            } else {
-                finish();
-            }
+            handleBack();
             return true;
         }
         return super.onKeyDown(keyCode, event);
@@ -690,6 +710,22 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
 
     @Override
     public void onTouchPoint(int sourceId, TouchPoint point) {
+        if (root == null) {
+            return;
+        }
+        int back = backTouch.onTouchPoint(point, root.getWidth(), root.getHeight());
+        if (back == BackButton.PRESSED) {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    handleBack();
+                }
+            });
+            return;
+        }
+        if (back == BackButton.HOLDING) {
+            return;
+        }
         if (gameView != null && currentPage == PAGE_GAME) {
             gameView.postTouchPoint(point);
         }
