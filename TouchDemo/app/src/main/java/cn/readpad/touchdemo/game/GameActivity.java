@@ -165,7 +165,8 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         });
         row.addView(moleCard, cardLp());
 
-        View pinyinCard = makeGameCard(0, "拼音闯关", "看字拼拼音 · 一年级", true);
+        View pinyinCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_pinyin,
+                "拼音闯关", "看字拼拼音 · 一年级", true);
         pinyinCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
