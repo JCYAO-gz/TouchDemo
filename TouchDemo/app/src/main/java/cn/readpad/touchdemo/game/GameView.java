@@ -46,6 +46,12 @@ public class GameView extends View {
 
     public interface Listener {
         void onGameOver(int[] scores, int[] hits, int[] taps);
+
+        /** 命中一只地鼠（用于播放得分音效）。 */
+        void onHit(boolean pk, int player);
+
+        /** 点空（用于播放失误音效）。 */
+        void onMiss(boolean pk, int player);
     }
 
     private static final class Hole {
@@ -468,11 +474,17 @@ public class GameView extends View {
             addRing(h.cx, h.cy, h.r * 1.2f, 320, 0xFFFFD54F, false);
             addRing(x, y, h.r * 0.35f, 260, 0xFFFF5252, false);
             addFx(FX_HIT, h.cx, h.cy, h.r, 820);
+            if (listener != null) {
+                listener.onHit(players == 2, player);
+            }
             spawnMole(player, moleLife * 3 / 4);
         } else {
             combo[player] = 0;
             addRing(x, y, viewH * 0.045f, 260, 0xCCFFFFFF, false);
             addFx(FX_MISS, x, y, viewH * 0.045f, 650);
+            if (listener != null) {
+                listener.onMiss(players == 2, player);
+            }
         }
     }
 

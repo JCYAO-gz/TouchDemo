@@ -57,6 +57,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
 
     private HidInputReader reader;
     private BroadcastReceiver debugReceiver;
+    private GameAudio audio;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private long lastFrameCount;
@@ -121,6 +122,7 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         reader = new HidrawAutoReader(this);
         DebugInject.setReader(reader);
         debugReceiver = DebugInject.register(this, handler);
+        audio = new GameAudio(this);
         handler.post(statsTick);
         showPage(PAGE_LIST);
     }
@@ -485,6 +487,10 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         showPage(PAGE_GAME);
         hideOverlaysForGame();
         gameView.start(mode, difficulty);
+        if (audio != null) {
+            audio.playStart();
+            audio.startBgm();
+        }
     }
 
     private void hideOverlaysForGame() {
@@ -495,6 +501,10 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
 
     @Override
     public void onGameOver(int[] scores, int[] hits, int[] taps) {
+        if (audio != null) {
+            audio.stopBgm();
+            audio.playOver();
+        }
         String diff = diffName(lastDiff);
         String text;
         if (lastMode == GameView.MODE_PK) {
@@ -530,6 +540,20 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         return Math.round(hit * 100f / tap);
     }
 
+    @Override
+    public void onHit(boolean pk, int player) {
+        if (audio != null) {
+            audio.playHit();
+        }
+    }
+
+    @Override
+    public void onMiss(boolean pk, int player) {
+        if (audio != null) {
+            audio.playMiss();
+        }
+    }
+
     // ---------------- 生命周期 ----------------
 
     @Override
@@ -563,12 +587,19 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         if (gameView != null) {
             gameView.stop();
         }
+        if (audio != null) {
+            audio.pause();
+        }
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (audio != null) {
+            audio.release();
+            audio = null;
+        }
         try {
             if (debugReceiver != null) {
                 unregisterReceiver(debugReceiver);
@@ -582,6 +613,9 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
     protected void onResume() {
         super.onResume();
         hideSystemUi();
+        if (audio != null) {
+            audio.resume();
+        }
     }
 
     @Override
@@ -599,6 +633,9 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
                 showPage(PAGE_SETUP);
             } else if (currentPage == PAGE_SETUP || currentPage == PAGE_GAME) {
                 gameView.stop();
+                if (audio != null) {
+                    audio.stopBgm();
+                }
                 showPage(PAGE_LIST);
             } else {
                 finish();
