@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">触控功能综合演示</string>
+
+    <string name="module_board">画板</string>
+    <string name="module_board_desc">多点书写 · 笔画轨迹</string>
+    <string name="module_game">游戏</string>
+    <string name="module_game_desc">打地鼠 · 单人或双人PK</string>
+    <string name="module_video">视频控制</string>
+    <string name="module_video_desc">快进 · 快退 · 暂停 · 播放 · 音量</string>
+    <string name="module_ppt">PPT控制</string>
+    <string name="module_ppt_desc">翻页 · 放映 · 黑屏</string>
+
+    <string name="footer_hint">方向键：选择模块　OK / 点击：进入　返回键：退出</string>
+    <string name="placeholder_tip">模块开发中，敬请期待</string>
+    <string name="placeholder_back">按 返回键 / OK 键 返回主页</string>
+</resources>

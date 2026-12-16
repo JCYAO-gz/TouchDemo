@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="14dp"
+        android:paddingBottom="6dp"
+        android:text="@string/app_name"
+        android:textColor="@color/title"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:baselineAligned="false"
+        android:orientation="horizontal"
+        android:paddingLeft="36dp"
+        android:paddingRight="36dp">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingRight="10dp">
+
+            <LinearLayout
+                android:id="@+id/card_board"
+                style="@style/ModuleCard">
+
+                <TextView
+                    android:id="@+id/title_board"
+                    style="@style/ModuleTitle"
+                    android:text="@string/module_board" />
+
+                <TextView
+                    style="@style/ModuleDesc"
+                    android:text="@string/module_board_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_video"
+                style="@style/ModuleCard">
+
+                <TextView
+                    android:id="@+id/title_video"
+                    style="@style/ModuleTitle"
+                    android:text="@string/module_video" />
+
+                <TextView
+                    style="@style/ModuleDesc"
+                    android:text="@string/module_video_desc" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingLeft="10dp">
+
+            <LinearLayout
+                android:id="@+id/card_game"
+                style="@style/ModuleCard">
+
+                <TextView
+                    android:id="@+id/title_game"
+                    style="@style/ModuleTitle"
+                    android:text="@string/module_game" />
+
+                <TextView
+                    style="@style/ModuleDesc"
+                    android:text="@string/module_game_desc" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/card_ppt"
+                style="@style/ModuleCard">
+
+                <TextView
+                    android:id="@+id/title_ppt"
+                    style="@style/ModuleTitle"
+                    android:text="@string/module_ppt" />
+
+                <TextView
+                    style="@style/ModuleDesc"
+                    android:text="@string/module_ppt_desc" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="6dp"
+        android:paddingBottom="10dp"
+        android:text="@string/footer_hint"
+        android:textColor="@color/hint"
+        android:textSize="13sp" />
+</LinearLayout>

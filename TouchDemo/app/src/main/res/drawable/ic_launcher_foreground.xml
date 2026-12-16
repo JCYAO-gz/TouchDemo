@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?><!-- 自适应图标前景：多点轨迹 + 触点 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 淡网格 -->
+    <path
+        android:pathData="M36,30 L36,82 M54,30 L54,82 M72,30 L72,82 M30,40 L78,40 M30,58 L78,58 M30,76 L78,76"
+        android:strokeColor="#222F45"
+        android:strokeWidth="0.8" />
+
+    <!-- 橙色轨迹 -->
+    <path
+        android:pathData="M24,56 C38,82 58,34 84,50"
+        android:strokeColor="#FF8A4C"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- 青色轨迹 -->
+    <path
+        android:pathData="M26,70 C38,30 56,30 64,70"
+        android:strokeColor="#40E0FF"
+        android:strokeWidth="6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- 触点 -->
+    <path
+        android:pathData="M26,70 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
+        android:fillColor="#121B28"
+        android:strokeColor="#40E0FF"
+        android:strokeWidth="2.2" />
+    <path
+        android:pathData="M64,70 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
+        android:fillColor="#121B28"
+        android:strokeColor="#40E0FF"
+        android:strokeWidth="2.2" />
+    <path
+        android:pathData="M84,50 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0"
+        android:fillColor="#121B28"
+        android:strokeColor="#FF8A4C"
+        android:strokeWidth="2.2" />
+
+    <path
+        android:pathData="M26,70 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"
+        android:fillColor="#F5FAFF" />
+    <path
+        android:pathData="M64,70 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"
+        android:fillColor="#F5FAFF" />
+    <path
+        android:pathData="M84,50 m-2.4,0 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"
+        android:fillColor="#F5FAFF" />
+</vector>
