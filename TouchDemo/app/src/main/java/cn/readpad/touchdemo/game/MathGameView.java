@@ -120,7 +120,6 @@ public class MathGameView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
-    private final RectF rect2 = new RectF();
     private final Path path = new Path();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Random random = new Random();
@@ -154,8 +153,6 @@ public class MathGameView extends View {
     private boolean guessUsed = false;
 
     private boolean running;
-    /** 本局是否已成功拖动过卡片；没拖过时显示拖拽演示动画。 */
-    private boolean userHasDragged = false;
     private int viewW;
     private int viewH;
 
@@ -243,7 +240,6 @@ public class MathGameView extends View {
         hidDrags.clear();
         freshTouchKeys.clear();
         touchDrags.clear();
-        userHasDragged = false;
         running = true;
         page = PAGE_GAME;
         loadQuestion();
@@ -495,7 +491,6 @@ public class MathGameView extends View {
         opt.dragging = true;
         opt.dragCx = cx;
         opt.dragCy = cy;
-        userHasDragged = true;
         Drag d = new Drag();
         d.opt = opt;
         d.offX = cx - x;
@@ -878,17 +873,13 @@ public class MathGameView extends View {
         textPaint.setColor(COL_DIM);
         canvas.drawText("把数字拖到右边天平盘里，让两边一样重！", viewW * 0.5f, viewH * 0.29f, textPaint);
 
-        // 示意：4 + 3 = ?
-        textPaint.setColor(COL_TEXT);
-        textPaint.setTextSize(viewW * 0.05f);
-        canvas.drawText("4 + 3", viewW * 0.5f - viewW * 0.15f, viewH * 0.47f, textPaint);
-        textPaint.setColor(COL_DIM);
-        canvas.drawText("=", viewW * 0.5f, viewH * 0.47f, textPaint);
-        textPaint.setColor(COL_BLUE);
-        canvas.drawText("?", viewW * 0.5f + viewW * 0.13f, viewH * 0.47f, textPaint);
+        // 玩法示意动画：左边 1+2，从下方选项把 3 拖进右边问号槽，出现笑脸
+        drawListDemo(canvas, SystemClock.elapsedRealtime());
+
+        textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(COL_DIM);
         textPaint.setTextSize(viewW * 0.017f);
-        canvas.drawText("有时右边是  ? + ?  ，要拖两个数字哦", viewW * 0.5f, viewH * 0.57f, textPaint);
+        canvas.drawText("有时右边是  ? + ?  ，要拖两个数字哦", viewW * 0.5f, viewH * 0.645f, textPaint);
 
         fillRound(canvas, startRect, 18, 0xFF1E88E5);
         strokeRound(canvas, startRect, 18, 3, COL_BLUE);
@@ -900,6 +891,173 @@ public class MathGameView extends View {
         textPaint.setTextSize(viewW * 0.013f);
         canvas.drawText("共 " + QUESTIONS.length + " 关 · 答错可重试 · 返回键：返回游戏列表",
                 viewW * 0.5f, viewH * 0.92f, textPaint);
+
+        // 示意动画循环播放
+        postInvalidateOnAnimation();
+    }
+
+    /**
+     * 开始页玩法示意动画（约 4.6 秒一轮循环）：
+     * 小天平左边显示 1 + 2，右边是问号槽；用手指从下方选项里把 3 拖进右边问号槽，出现笑脸。
+     */
+    private void drawListDemo(Canvas canvas, long now) {
+        final long cycle = 4600;
+        final long dragStart = 700;
+        final long dragEnd = 2300;
+        long t = now % cycle;
+
+        float cx = viewW * 0.5f;
+        float pivotY = viewH * 0.345f;
+        float beamL = viewW * 0.13f;
+        float panTop = viewH * 0.405f;
+        float panH = viewH * 0.085f;
+        float panCy = panTop + panH / 2f;
+        float panW = viewW * 0.15f;
+        RectF lPan = new RectF(cx - beamL - panW / 2f, panTop, cx - beamL + panW / 2f, panTop + panH);
+        RectF rPan = new RectF(cx + beamL - panW / 2f, panTop, cx + beamL + panW / 2f, panTop + panH);
+
+        // 底座、立柱、横梁、吊绳、支点
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF3B5568);
+        canvas.drawRect(cx - viewW * 0.006f, pivotY, cx + viewW * 0.006f, viewH * 0.50f, paint);
+        path.reset();
+        path.moveTo(cx - viewW * 0.08f, viewH * 0.50f);
+        path.lineTo(cx + viewW * 0.08f, viewH * 0.50f);
+        path.lineTo(cx + viewW * 0.105f, viewH * 0.525f);
+        path.lineTo(cx - viewW * 0.105f, viewH * 0.525f);
+        path.close();
+        canvas.drawPath(path, paint);
+        rect.set(cx - beamL, pivotY - viewH * 0.007f, cx + beamL, pivotY + viewH * 0.007f);
+        fillRound(canvas, rect, viewH * 0.007f, 0xFF9FB4C6);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2);
+        paint.setColor(0xFF7E96AA);
+        canvas.drawLine(cx - beamL, pivotY, lPan.left + panW * 0.12f, panTop, paint);
+        canvas.drawLine(cx - beamL, pivotY, lPan.right - panW * 0.12f, panTop, paint);
+        canvas.drawLine(cx + beamL, pivotY, rPan.left + panW * 0.12f, panTop, paint);
+        canvas.drawLine(cx + beamL, pivotY, rPan.right - panW * 0.12f, panTop, paint);
+        fillRound(canvas, lPan, 14, COL_CARD);
+        strokeRound(canvas, lPan, 14, 3, COL_BORDER);
+        fillRound(canvas, rPan, 14, COL_CARD);
+        strokeRound(canvas, rPan, 14, 3, COL_BORDER);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(COL_GOLD);
+        canvas.drawCircle(cx, pivotY, viewW * 0.010f, paint);
+        paint.setColor(COL_BG);
+        canvas.drawCircle(cx, pivotY, viewW * 0.004f, paint);
+
+        // 左盘：1 + 2
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.setColor(COL_TEXT);
+        textPaint.setTextSize(viewW * 0.026f);
+        canvas.drawText("1 + 2", lPan.centerX(), panCy + viewW * 0.009f, textPaint);
+
+        // 选项行：2、3、5
+        int[] opts = {2, 3, 5};
+        float cardW = viewW * 0.075f;
+        float cardH = viewH * 0.075f;
+        float gap = viewW * 0.035f;
+        float rowCy = viewH * 0.565f;
+        float[] ox = new float[3];
+        for (int i = 0; i < 3; i++) {
+            ox[i] = cx + (i - 1) * (cardW + gap);
+        }
+
+        float dragT = -1;
+        if (t >= dragStart && t <= dragEnd) {
+            dragT = (t - dragStart) / (float) (dragEnd - dragStart);
+        }
+        boolean placed = t > dragEnd;
+        float rcx = rPan.centerX();
+
+        // 右盘：问号槽，放入后变成数字 3
+        float slotW = viewW * 0.075f;
+        float slotH = viewH * 0.07f;
+        if (placed) {
+            float pop = Math.min(1f, (t - dragEnd) / 160f);
+            float bw = slotW * (0.85f + 0.15f * pop);
+            float bh = slotH * (0.85f + 0.15f * pop);
+            rect.set(rcx - bw / 2f, panCy - bh / 2f, rcx + bw / 2f, panCy + bh / 2f);
+            fillRound(canvas, rect, 14, 0xFF1E5A8C);
+            strokeRound(canvas, rect, 14, 4, COL_BLUE);
+            textPaint.setColor(COL_TEXT);
+            textPaint.setTextSize(bh * 0.55f);
+            canvas.drawText("3", rcx, panCy + bh * 0.55f * 0.36f, textPaint);
+        } else {
+            rect.set(rcx - slotW / 2f, panCy - slotH / 2f, rcx + slotW / 2f, panCy + slotH / 2f);
+            fillRound(canvas, rect, 14, 0x22344B60);
+            strokeDashedRound(canvas, rect, 14, 3, withAlpha(COL_BLUE, 220));
+            textPaint.setColor(COL_BLUE);
+            textPaint.setTextSize(slotH * 0.56f);
+            canvas.drawText("?", rcx, panCy + slotH * 0.56f * 0.36f, textPaint);
+        }
+
+        // 选项块（3 在拖动/放入期间隐藏）
+        for (int i = 0; i < 3; i++) {
+            if (i == 1 && (dragT >= 0 || placed)) {
+                continue;
+            }
+            rect.set(ox[i] - cardW / 2f, rowCy - cardH / 2f, ox[i] + cardW / 2f, rowCy + cardH / 2f);
+            fillRound(canvas, rect, 16, 0xFF172836);
+            strokeDashedRound(canvas, rect, 16, 3, withAlpha(COL_BLUE, 210));
+            textPaint.setColor(COL_TEXT);
+            textPaint.setTextSize(cardH * 0.55f);
+            canvas.drawText(String.valueOf(opts[i]), ox[i], rowCy + cardH * 0.55f * 0.36f, textPaint);
+        }
+
+        // 拖动中的实体块 + 手指图标
+        if (dragT >= 0) {
+            float sx = ox[1];
+            float sy = rowCy;
+            float tx = rcx;
+            float ty = panCy;
+            float c1x = sx;
+            float c1y = sy - viewH * 0.09f;
+            float c2x = tx;
+            float c2y = ty + viewH * 0.09f;
+            float u = 1 - dragT;
+            float gx = u * u * u * sx + 3 * u * u * dragT * c1x + 3 * u * dragT * dragT * c2x
+                    + dragT * dragT * dragT * tx;
+            float gy = u * u * u * sy + 3 * u * u * dragT * c1y + 3 * u * dragT * dragT * c2y
+                    + dragT * dragT * dragT * ty;
+            float s = 1f + 0.1f * Math.min(1f, dragT * 4);
+            float gw = cardW * s;
+            float gh = cardH * s;
+            rect.set(gx - gw / 2f, gy - gh / 2f, gx + gw / 2f, gy + gh / 2f);
+            fillRound(canvas, rect, 16, 0xFF1E5A8C);
+            strokeRound(canvas, rect, 16, 4, COL_BLUE);
+            textPaint.setColor(COL_TEXT);
+            textPaint.setTextSize(gh * 0.55f);
+            canvas.drawText("3", gx, gy + gh * 0.55f * 0.36f, textPaint);
+            drawFinger(canvas, gx + gw * 0.10f, gy + gh * 0.42f, viewW * 0.032f, 0xFFFFFFFF);
+        }
+
+        // 放入后的笑脸
+        if (placed) {
+            float pop = Math.min(1f, (t - dragEnd) / 220f);
+            float r = viewW * 0.022f * pop;
+            float fx = rcx + viewW * 0.085f;
+            float fy = panTop - viewH * 0.045f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(COL_GREEN);
+            canvas.drawCircle(fx, fy, r, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(3);
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawCircle(fx, fy, r, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFF143A24);
+            canvas.drawCircle(fx - r * 0.36f, fy - r * 0.18f, r * 0.11f, paint);
+            canvas.drawCircle(fx + r * 0.36f, fy - r * 0.18f, r * 0.11f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(r * 0.14f);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(0xFF143A24);
+            path.reset();
+            path.addArc(fx - r * 0.42f, fy - r * 0.28f, fx + r * 0.42f, fy + r * 0.44f, 20, 140);
+            canvas.drawPath(path, paint);
+            paint.setStrokeCap(Paint.Cap.BUTT);
+        }
     }
 
     private void drawDonePage(Canvas canvas) {
@@ -960,14 +1118,13 @@ public class MathGameView extends View {
             textPaint.setTextSize(viewW * 0.034f);
             canvas.drawText("+", rightCx, panCy + viewW * 0.012f, textPaint);
         }
-        boolean pulse = ((now - feedbackAt) / 600L) % 2 == 1;
         for (int i = 0; i < slotCount; i++) {
             RectF sr = slotRects[i];
             Option filled = slotOpts[i];
             if (filled != null) {
                 drawFilledBlock(canvas, sr.centerX(), sr.centerY(), sr.width(), sr.height(), filled.value);
             } else {
-                int slotCol = feedback == 2 ? COL_RED : (pulse ? COL_GOLD : COL_BLUE);
+                int slotCol = feedback == 2 ? COL_RED : COL_BLUE;
                 fillRound(canvas, sr, 16, 0x22344B60);
                 if (feedback == 0) {
                     strokeDashedRound(canvas, sr, 16, 4, withAlpha(slotCol, 230));
@@ -978,11 +1135,6 @@ public class MathGameView extends View {
                 textPaint.setColor(slotCol);
                 textPaint.setTextSize(sr.height() * 0.56f);
                 canvas.drawText("?", sr.centerX(), sr.centerY() + sr.height() * 0.20f, textPaint);
-                if (isFirstLevel() && !userHasDragged) {
-                    textPaint.setColor(withAlpha(slotCol, 220));
-                    textPaint.setTextSize(Math.min(sr.width() * 0.30f, viewW * 0.014f));
-                    canvas.drawText("放这里", sr.centerX(), sr.bottom + viewH * 0.030f, textPaint);
-                }
             }
         }
         canvas.restore();
@@ -990,45 +1142,23 @@ public class MathGameView extends View {
         // 被手指拖着的卡片（放大 + 投影，不随天平倾斜）
         for (Option o : options) {
             if (o.dragging) {
-                boolean ghost = isGhostDrag(o, now);
                 float s = 1.12f;
                 float dw = rowCardW * s;
                 float dh = rowCardH * s;
                 rect.set(o.dragCx - dw / 2f + 4, o.dragCy - dh / 2f + 8,
                         o.dragCx + dw / 2f + 4, o.dragCy + dh / 2f + 8);
                 fillRound(canvas, rect, 20, 0x55000000);
-                if (ghost) {
-                    rect.set(o.dragCx - dw / 2f, o.dragCy - dh / 2f, o.dragCx + dw / 2f, o.dragCy + dh / 2f);
-                    fillRound(canvas, rect, 20, withAlpha(COL_BLUE, 40));
-                    strokeDashedRound(canvas, rect, 20, 4, COL_BLUE);
-                    textPaint.setTextAlign(Paint.Align.CENTER);
-                    textPaint.setColor(COL_BLUE);
-                    textPaint.setTextSize(Math.min(dh * 0.55f, viewW * 0.045f));
-                    canvas.drawText(String.valueOf(o.value), o.dragCx, o.dragCy + Math.min(dh * 0.55f, viewW * 0.045f) * 0.36f, textPaint);
-                } else {
-                    drawFilledBlock(canvas, o.dragCx, o.dragCy, dw, dh, o.value);
-                }
+                drawFilledBlock(canvas, o.dragCx, o.dragCy, dw, dh, o.value);
             }
         }
 
-        // 下方选项块：虚线“可拖拽块”样式 + 手指图标，和可点击按钮区分开
-        // 拖动演示只在第一关（且还没拖过）播放，后续关卡不再引导
-        boolean guide = isFirstLevel() && !userHasDragged;
-        boolean demoing = guide && feedback == 0 && !options.isEmpty();
-        long idle = demoing ? (now / 1000L) : 0;
-        int demoIdx = demoing ? (int) (idle % options.size()) : -1;
-        int demoPhase = demoing ? (int) ((now % 1000L) * 5 / 1000) : 0;
+        // 下方选项块：虚线边框的“可拖拽块”样式
         for (int i = 0; i < options.size(); i++) {
             Option o = options.get(i);
             if (o.dragging || o.inSlot >= 0) {
                 continue;
             }
-            boolean isDemo = i == demoIdx;
-            boolean hidden = isDemo && demoPhase < 3;
-            float bob = isDemo ? (float) Math.sin(now / 160.0) * viewH * 0.004f : 0;
-            if (!hidden) {
-                drawDragBlock(canvas, o.rowCx, o.rowCy + bob, rowCardW, rowCardH, o.value, isDemo);
-            }
+            drawDragBlock(canvas, o.rowCx, o.rowCy, rowCardW, rowCardH, o.value);
             if (i == focusIndex && feedback == 0) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(4);
@@ -1038,38 +1168,6 @@ public class MathGameView extends View {
                 canvas.drawRoundRect(rect, 20, 20, paint);
             }
         }
-        if (demoing) {
-            drawDragDemo(canvas, demoIdx, demoPhase, now);
-        }
-
-        // 拖动引导虚线：只在第一关显示，拖过一次后消失
-        if (guide && feedback == 0 && viewW > 0 && !slotRects[0].isEmpty()) {
-            int guideAlpha = 105;
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(3);
-            paint.setPathEffect(new DashPathEffect(new float[]{10, 10}, -now / 30f));
-            paint.setColor(withAlpha(COL_BLUE, guideAlpha));
-            float sx = viewW * 0.5f;
-            float sy = viewH * 0.70f;
-            float tx = slotRects[0].centerX();
-            float ty = slotRects[0].bottom + viewH * 0.014f;
-            path.reset();
-            path.moveTo(sx, sy);
-            path.cubicTo(sx, sy - viewH * 0.10f, tx, ty + viewH * 0.10f, tx, ty);
-            canvas.drawPath(path, paint);
-            paint.setPathEffect(null);
-            // 箭头（指向槽位，切线方向由曲线终点控制点算）
-            float ang = (float) Math.atan2(ty - (ty + viewH * 0.10f), tx - tx);
-            paint.setColor(withAlpha(COL_BLUE, guideAlpha + 80));
-            drawArrowHead(canvas, tx, ty, ang, viewW * 0.018f);
-        }
-
-        // 提示文字
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(0xFF8FA3B5);
-        textPaint.setTextSize(viewW * 0.015f);
-        canvas.drawText("按住下方的数字块，拖到右边天平盘的问号里松手",
-                viewW * 0.5f, viewH * 0.955f, textPaint);
 
         // 反馈文字 + 特效
         if (feedback == 1) {
@@ -1152,27 +1250,16 @@ public class MathGameView extends View {
         canvas.drawText(String.valueOf(value), cx, cy + ts * 0.36f, textPaint);
     }
 
-    /** 待拖动选项块：虚线边框 + 右下角手指图标 + “拖我”角标 + 轻微上下浮动，一眼看出是要拖的、不是点的。 */
-    private void drawDragBlock(Canvas canvas, float cx, float cy, float w, float h, int value, boolean highlight) {
+    /** 待拖动选项块：虚线边框 + 深色底，和实心按钮区分开。 */
+    private void drawDragBlock(Canvas canvas, float cx, float cy, float w, float h, int value) {
         rect.set(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f);
-        fillRound(canvas, rect, 20, highlight ? 0xFF22384D : 0xFF172836);
-        strokeDashedRound(canvas, rect, 20, 4, withAlpha(COL_BLUE, highlight ? 255 : 210));
+        fillRound(canvas, rect, 20, 0xFF172836);
+        strokeDashedRound(canvas, rect, 20, 4, withAlpha(COL_BLUE, 210));
         float ts = Math.min(h * 0.55f, viewW * 0.045f);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setColor(COL_TEXT);
         textPaint.setTextSize(ts);
         canvas.drawText(String.valueOf(value), cx, cy + ts * 0.36f, textPaint);
-        // 右下角白色手指图标
-        drawFinger(canvas, cx + w * 0.33f, cy + h * 0.27f, Math.min(w, h) * 0.34f, 0xFFFFFFFF);
-        // 左上角“拖我”小标签
-        float tagW = w * 0.42f;
-        float tagH = h * 0.26f;
-        rect2.set(cx - w / 2f - 4, cy - h / 2f - tagH * 0.45f,
-                cx - w / 2f - 4 + tagW, cy - h / 2f - tagH * 0.45f + tagH);
-        fillRound(canvas, rect2, tagH / 2f, COL_GOLD);
-        textPaint.setTextSize(tagH * 0.68f);
-        textPaint.setColor(0xFF3B2A00);
-        canvas.drawText("拖我", rect2.centerX(), rect2.centerY() + tagH * 0.24f, textPaint);
     }
 
     /** 简笔手势图标：食指朝上，指尖在 (fx, fy)。 */
@@ -1184,96 +1271,6 @@ public class MathGameView extends View {
         fillRound(canvas, rect, h * 0.075f, color);
         rect.set(fx + sw * 0.22f, fy + h * 0.10f, fx + sw * 0.22f + h * 0.20f, fy + h * 0.32f);
         fillRound(canvas, rect, h * 0.09f, color);
-    }
-
-    /** 是否第一关（拖动演示等引导只在这一关显示）。 */
-    private boolean isFirstLevel() {
-        return level == 0;
-    }
-
-    private boolean isGhostDrag(Option o, long now) {
-        if (userHasDragged) {
-            return false;
-        }
-        for (Drag d : hidDrags.values()) {
-            if (d.opt == o) {
-                return true;
-            }
-        }
-        for (Drag d : touchDrags.values()) {
-            if (d.opt == o) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * 拖拽演示动画（本局还没成功拖动过时循环播放，每 5 秒把一张数字块从选项行拖到右边问号槽）：
-     * 浮起的半透明“幽灵块”+ 手指图标沿曲线移动，槽位高亮，让用户一眼看懂要拖动。
-     */
-    private void drawDragDemo(Canvas canvas, int demoIdx, int demoPhase, long now) {
-        if (feedback != 0 || options.isEmpty() || slotRects[0].isEmpty()) {
-            return;
-        }
-        float t;
-        switch (demoPhase) {
-            case 0:
-                t = ((now % 200L) / 200f) * 0.25f;
-                break;
-            case 1:
-                t = 0.25f + ((now % 600L) / 600f) * 0.5f;
-                break;
-            case 2:
-                t = 0.75f + ((now % 400L) / 400f) * 0.25f;
-                break;
-            default:
-                return;
-        }
-        Option o = options.get(demoIdx);
-        RectF slot = slotRects[0];
-        float sx = o.rowCx;
-        float sy = o.rowCy;
-        float tx = slot.centerX();
-        float ty = slot.centerY();
-        float c1x = sx;
-        float c1y = sy - viewH * 0.12f;
-        float c2x = tx;
-        float c2y = ty + viewH * 0.12f;
-        float u = 1 - t;
-        float gx = u * u * u * sx + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * tx;
-        float gy = u * u * u * sy + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * ty;
-        float scale = 1f + 0.12f * Math.min(1f, t * 4);
-        float gw = rowCardW * scale;
-        float gh = rowCardH * scale;
-
-        // 落点处槽位高亮
-        int glowAlpha = (int) (40 + 90 * Math.min(1f, Math.max(0f, (t - 0.5f) * 2f)));
-        fillRound(canvas, slot, 16, withAlpha(COL_GOLD, glowAlpha));
-        strokeRound(canvas, slot, 16, 5, withAlpha(COL_GOLD, 220));
-
-        // 幽灵块
-        rect.set(gx - gw / 2f, gy - gh / 2f, gx + gw / 2f, gy + gh / 2f);
-        fillRound(canvas, rect, 20, withAlpha(COL_BLUE, 55));
-        strokeDashedRound(canvas, rect, 20, 4, COL_BLUE);
-        float ts = Math.min(gh * 0.55f, viewW * 0.045f);
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setColor(COL_TEXT);
-        textPaint.setTextSize(ts);
-        canvas.drawText(String.valueOf(o.value), gx, gy + ts * 0.36f, textPaint);
-
-        // 手指图标（指尖在手指图标中心稍下方，贴着幽灵块底部）
-        drawFinger(canvas, gx + gw * 0.10f, gy + gh * 0.40f, viewW * 0.045f, 0xFFFFFFFF);
-    }
-
-    private void drawArrowHead(Canvas canvas, float x, float y, float angleRad, float size) {
-        path.reset();
-        path.moveTo(x, y);
-        path.lineTo(x - (float) Math.cos(angleRad - 0.5) * size, y - (float) Math.sin(angleRad - 0.5) * size);
-        path.lineTo(x - (float) Math.cos(angleRad + 0.5) * size, y - (float) Math.sin(angleRad + 0.5) * size);
-        path.close();
-        paint.setStyle(Paint.Style.FILL);
-        canvas.drawPath(path, paint);
     }
 
     private void strokeDashedRound(Canvas canvas, RectF r, float radius, float width, int color) {
