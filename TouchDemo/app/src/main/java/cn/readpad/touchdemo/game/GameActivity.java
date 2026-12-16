@@ -175,6 +175,16 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         });
         row.addView(pinyinCard, cardLp());
 
+        View mathCard = makeGameCard(cn.readpad.touchdemo.R.drawable.ic_game_math,
+                "数学天平", "拖数字平衡天平 · 20以内加减", true);
+        mathCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new android.content.Intent(GameActivity.this, MathActivity.class));
+            }
+        });
+        row.addView(mathCard, cardLp());
+
         View moreCard = makeGameCard(0, "更多游戏", "敬请期待", false);
         row.addView(moreCard, cardLp());
         overlay.addView(row);
