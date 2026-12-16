@@ -43,9 +43,16 @@
             android:exported="false"
             android:screenOrientation="landscape" />
 
-        <!-- 游戏模块 -->
+        <!-- 游戏模块：游戏列表（打地鼠等） -->
         <activity
             android:name=".game.GameActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <!-- 游戏模块：拼音闯关 -->
+        <activity
+            android:name=".game.PinyinActivity"
             android:configChanges="orientation|screenSize|keyboardHidden|navigation"
             android:exported="false"
             android:screenOrientation="landscape" />

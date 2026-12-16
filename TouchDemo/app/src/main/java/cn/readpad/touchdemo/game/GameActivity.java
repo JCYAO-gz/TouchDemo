@@ -165,6 +165,15 @@ public class GameActivity extends Activity implements HidInputReader.Callback, G
         });
         row.addView(moleCard, cardLp());
 
+        View pinyinCard = makeGameCard(0, "拼音闯关", "看字拼拼音 · 一年级", true);
+        pinyinCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new android.content.Intent(GameActivity.this, PinyinActivity.class));
+            }
+        });
+        row.addView(pinyinCard, cardLp());
+
         View moreCard = makeGameCard(0, "更多游戏", "敬请期待", false);
         row.addView(moreCard, cardLp());
         overlay.addView(row);
