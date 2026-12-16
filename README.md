@@ -1,0 +1,123 @@
+# 触控演示（TouchDemo）
+
+Android TV 多点触控综合演示应用：通过 HID 雷达 / 触控设备读取原始触点，展示**画板、游戏、视频控制、PPT 控制**四大模块。
+
+- 包名：`cn.readpad.touchdemo`
+- 当前版本：**v1.0**（`versionCode 1`）
+- 技术栈：纯 Java 自绘 UI（无 AndroidX），`minSdk 21` / `targetSdk 34`
+- 适配：横屏 Android TV（1920×1080），同时支持遥控器按键与鼠标兜底操作
+
+> 说明：下方图片是按应用实际配色与布局绘制的高保真示意图（非电视实拍截图），用于快速了解各页面结构。
+
+## 图片展示
+
+### 主页 · 功能总览
+
+| 主页 | 功能模块 |
+| --- | --- |
+| ![主页](docs/images/01-home.png) | ![功能模块](docs/images/09-modules.png) |
+
+### 画板
+
+多点书写、颜色 / 粗细切换、白板 / 黑板 / 网格画布、一键清屏；左上角统一返回。
+
+![画板](docs/images/02-board.png)
+
+### 游戏
+
+| 游戏列表 | 打地鼠 |
+| --- | --- |
+| ![游戏列表](docs/images/03-game-list.png) | ![打地鼠](docs/images/04-mole.png) |
+
+| 拼音闯关 | 数学天平 |
+| --- | --- |
+| ![拼音闯关](docs/images/05-pinyin.png) | ![数学天平](docs/images/06-math.png) |
+
+### 视频控制与 PPT 控制
+
+| 视频控制 | PPT 控制 |
+| --- | --- |
+| ![视频控制](docs/images/07-video.png) | ![PPT 控制](docs/images/08-ppt.png) |
+
+## 功能模块
+
+| 模块 | 说明 |
+| --- | --- |
+| **画板** | 多点同时书写；右上角工具栏：画布（白板 / 黑板 / 网格）、颜色、粗细、清屏；实时显示识别到的设备与帧率。 |
+| **打地鼠** | 点触反应训练，3×3 地洞；支持单人计时计分与双人 PK 模式；可选难度，带音效与背景音乐。 |
+| **拼音闯关** | 看汉字选声母、韵母拼出正确拼音；答错可重试，逐关闯关并记录得分。 |
+| **数学天平** | 拖动下方数字到天平托盘使等式平衡（如 `4 + 3 = ?`，或 `? + ?` 双空）；第一关带拖动引导动画。 |
+| **视频控制** | 屏外触控手势 / 按钮：快退、上一段、播放暂停、下一段、快进、音量加减。 |
+| **PPT 控制** | 内置示例幻灯片：左右滑动或点击两侧翻页、顶部呼出缩略图、左下结束放映、右下黑屏、轻触恢复。 |
+
+### 统一交互
+
+- **所有页面左上角均有「返回」按钮**（主页除外），触控点击或遥控器返回键均可返回上级页面。
+- 遥控器：方向键移动焦点，OK 确认；支持鼠标点击兜底。
+- 各模块在 `onStop` 时释放 HID 读取资源，切回页面自动恢复。
+
+## 输入与调试
+
+应用通过 `HidrawAutoReader` 自动扫描 `/dev` 下的 `hidraw` 节点，识别雷达 / 触控设备并解析原始 HID 报文（11 字节单触点报文：`[state<<6|id, X lo, X hi, Y lo, Y hi, 填充×5, count]`，坐标范围 `0..16384`），转换为 `TouchPoint` 分发给当前页面。
+
+无雷达硬件时可通过 adb 广播注入原始报文或合成触点进行验证：
+
+```bash
+# 注入 11 字节 HID 十六进制报文（可附带 source / mode）
+adb shell "am broadcast -a cn.readpad.touchdemo.DEBUG_HEX --es hex 4048056B04000000000001"
+
+# 合成双指轨迹自测（持续秒数、帧率）
+adb shell "am broadcast -a cn.readpad.touchdemo.DEBUG_SELFTEST --ei seconds 6 --ei fps 50"
+```
+
+日志统一 TAG 为 `TouchDemo`，可通过 `adb logcat -s TouchDemo` 查看自动识别、触点注入与各页面操作日志。
+
+## 构建与运行
+
+环境：JDK 17、Android SDK（compileSdk 34）、Gradle 7.3.3 / AGP 7.2.1。
+
+```bash
+# 构建 Debug APK
+gradle -p TouchDemo assembleDebug
+
+# 输出路径
+# TouchDemo/app/build/outputs/apk/debug/app-debug.apk
+
+# 安装到设备
+adb install -r TouchDemo/app/build/outputs/apk/debug/app-debug.apk
+
+# 启动主页
+adb shell am start -n cn.readpad.touchdemo/.MainActivity
+```
+
+## 版本发布
+
+历史发布版本保存在 `release/` 目录，按版本号分目录存放：
+
+| 版本 | 版本号 | 安装包 | 说明 |
+| --- | --- | --- | --- |
+| v1.0 | 1 / 1.0 | [release/v1.0/TouchDemo-v1.0.apk](release/v1.0/TouchDemo-v1.0.apk) | 首个正式发布版本：画板、游戏（拼音闯关 / 数学天平 / 打地鼠）、视频控制、PPT 控制；统一左上角返回按钮。 |
+
+发布新版本时：
+
+1. 更新 `TouchDemo/app/build.gradle` 中的 `versionCode` 与 `versionName`；
+2. 构建 APK 并复制为 `release/v<版本>/TouchDemo-v<版本>.apk`；
+3. 更新本文件「版本发布」表格与图片，提交并推送到远程仓库。
+
+## 目录结构
+
+```
+TouchDemo/                         Android 工程
+  app/src/main/java/cn/readpad/touchdemo/
+    MainActivity.java              主页（2×2 功能卡片）
+    core/                          HID 读取、报文解析、设备识别、统一返回按钮、调试注入
+    board/                         画板模块
+    game/                          游戏模块（打地鼠 / 拼音闯关 / 数学天平）
+    video/                         视频控制模块
+    ppt/                           PPT 控制模块
+docs/
+  images/                          README 展示示意图
+  make_readme_imgs.py              示意图生成脚本（Python + Pillow）
+release/
+  v1.0/TouchDemo-v1.0.apk          v1.0 发布安装包
+```
