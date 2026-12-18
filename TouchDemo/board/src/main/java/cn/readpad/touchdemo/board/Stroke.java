@@ -17,6 +17,8 @@ class Stroke {
     /**
      * 用最新真实点更新平滑速度：对相邻两点的瞬时速度做指数平滑（α=0.5），
      * 过滤雷达报文的坐标抖动，同时跟得上转向；停顿（位移为 0）时速度自然衰减。
+     * 拐弯时方向突变，若直接按 0.5 混合，旧方向分量还会残留两三个报文周期（黄色射线甩向弯外）；
+     * 因此方向改变较明显时优先采用新方向，只保留少量旧方向做平滑。
      */
     void updateMotion(float x, float y, long now) {
         long dt = now - lastSeen;
@@ -27,8 +29,18 @@ class Stroke {
         float stepDt = Math.min(dt, 100);
         float ivx = (x - lastX) / stepDt;
         float ivy = (y - lastY) / stepDt;
-        vx = vx * 0.5f + ivx * 0.5f;
-        vy = vy * 0.5f + ivy * 0.5f;
+        float prevSpeed = (float) Math.hypot(vx, vy);
+        float newSpeed = (float) Math.hypot(ivx, ivy);
+        float alpha = 0.5f;
+        if (prevSpeed > 0.01f && newSpeed > 0.01f) {
+            float cos = (vx * ivx + vy * ivy) / (prevSpeed * newSpeed);
+            if (cos < 0.7f) {
+                // 方向夹角大于约 45°：认为在拐弯，快速切到新方向，避免黄色预测甩出弯外
+                alpha = 0.85f;
+            }
+        }
+        vx = vx * (1f - alpha) + ivx * alpha;
+        vy = vy * (1f - alpha) + ivy * alpha;
     }
 
     Stroke(long key, int sourceId, int rawId, int color) {
