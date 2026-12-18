@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.SurfaceHolder;
@@ -316,7 +317,15 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     }
 
     private void renderLoop() {
+        try {
+            // 渲染跟手优先：提高绘制线程调度优先级（失败则保持默认）
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
+        } catch (Throwable ignored) {
+        }
         final ArrayList<Object> batch = new ArrayList<>();
+        long statStart = SystemClock.elapsedRealtime();
+        int statFrames = 0;
+        long statDrawMs = 0;
         while (running) {
             boolean haveWork = false;
             boolean dirty = false;
@@ -352,11 +361,13 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             if (strokePaint.getColor() != inkColor) {
                 strokePaint.setColor(inkColor);
             }
+            boolean cleared = false;
             if (haveWork) {
                 for (Object item : batch) {
                     if (item == CLEAR) {
-                        // 离屏层保持透明，网格由 Surface 合成时绘制，开关网格不丢笔画
-                        backCanvas.drawColor(0, PorterDuff.Mode.CLEAR);
+                        // 离屏层同时保存背景与笔迹：清屏即按当前画布样式重铺背景
+                        resetBackBuffer();
+                        cleared = true;
                         active.clear();
                         mice.clear();
                         activeTouchCount = 0;
@@ -367,8 +378,9 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
                             dirty = true;
                         }
                     } else if (item instanceof MouseCmd) {
-                        handleMouse((MouseCmd) item);
-                        dirty = true;
+                        if (handleMouse((MouseCmd) item)) {
+                            dirty = true;
+                        }
                     } else if (item instanceof SourceGone) {
                         if (handleSourceGone((SourceGone) item)) {
                             dirty = true;
@@ -376,9 +388,15 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
                     }
                 }
                 batch.clear();
+                haveWork = false;
             }
             if (forceRepaint) {
                 forceRepaint = false;
+                // 画布样式切换 / 窗口尺寸变化：离屏层按当前样式重铺底色与网格；
+                // 本批已执行过清屏（已按新样式重铺）则不重复铺
+                if (!cleared) {
+                    resetBackBuffer();
+                }
                 dirty = true;
             }
             if (pointerChanged) {
@@ -396,7 +414,20 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
                 }
             }
             if (dirty) {
+                long drawStart = SystemClock.elapsedRealtime();
                 postToSurface();
+                statDrawMs += SystemClock.elapsedRealtime() - drawStart;
+                statFrames++;
+            }
+            long statNow = SystemClock.elapsedRealtime();
+            if (statNow - statStart >= 3000) {
+                if (statFrames > 0) {
+                    Log.i(TAG, "render frames=" + statFrames + " in " + (statNow - statStart)
+                            + "ms avgDraw=" + (statDrawMs / statFrames) + "ms");
+                }
+                statStart = statNow;
+                statFrames = 0;
+                statDrawMs = 0;
             }
         }
         Log.i(TAG, "render loop exit");
@@ -417,12 +448,28 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         }
         backBuffer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         backCanvas = new Canvas(backBuffer);
-        backCanvas.drawColor(0, PorterDuff.Mode.CLEAR);
+        resetBackBuffer();
         active.clear();
         mice.clear();
         activeTouchCount = 0;
         activeMouseCount = 0;
         Log.i(TAG, "back buffer created " + w + "x" + h);
+    }
+
+    /**
+     * 只在渲染线程调用：把画布底色（与网格）铺到离屏层。
+     * 这样每帧只需贴一张位图，不再每帧叠画底色和 1080p 虚线网格，
+     * 减少合成耗时、降低绘制延迟；画布样式切换由 forceRepaint 触发重铺。
+     */
+    private void resetBackBuffer() {
+        if (backCanvas == null) {
+            return;
+        }
+        CanvasStyle style = canvasStyle;
+        backCanvas.drawColor(style.backgroundColor());
+        if (style.hasGrid()) {
+            drawGrid(backCanvas);
+        }
     }
 
     /** 只在渲染线程调用。返回是否需要刷屏。 */
@@ -456,6 +503,13 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
                 backCanvas.drawCircle(x, y, strokeWidthPx / 2f, dotPaint);
                 return true;
             }
+            // 同色才用增量直线；换色后先补一个圆点并同步画笔颜色，再继续画线
+            if (s.color != inkColor) {
+                s.color = inkColor;
+                dotPaint.setColor(inkColor);
+                backCanvas.drawCircle(s.lastX, s.lastY, strokeWidthPx / 2f, dotPaint);
+                strokePaint.setColor(inkColor);
+            }
             if (x != s.lastX || y != s.lastY) {
                 backCanvas.drawLine(s.lastX, s.lastY, x, y, strokePaint);
             }
@@ -468,6 +522,10 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         // state == 0：抬起，画完最后一段后封笔
         Stroke s = active.remove(key);
         if (s != null) {
+            if (s.color != inkColor) {
+                s.color = inkColor;
+                strokePaint.setColor(inkColor);
+            }
             if (x != s.lastX || y != s.lastY) {
                 backCanvas.drawLine(s.lastX, s.lastY, x, y, strokePaint);
             }
@@ -477,10 +535,10 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         return false;
     }
 
-    /** 只在渲染线程调用：把鼠标相对位移积分成虚拟光标，左键拖动画线。 */
-    private void handleMouse(MouseCmd cmd) {
+    /** 只在渲染线程调用：把鼠标相对位移积分成虚拟光标，左键拖动画线。返回是否需要刷屏。 */
+    private boolean handleMouse(MouseCmd cmd) {
         if (viewW <= 0 || viewH <= 0) {
-            return;
+            return false;
         }
         MouseState st = mice.get(cmd.sourceId);
         if (st == null) {
@@ -493,6 +551,9 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             st.initAt(viewW, viewH, cmd.sourceId);
         }
         boolean left = (cmd.buttons & 0x01) != 0;
+        boolean prevDown = st.down;
+        float prevX = st.x;
+        float prevY = st.y;
         boolean sysFresh = systemPointerKnown && st.down
                 && SystemClock.elapsedRealtime() - systemPointerTime < SYSTEM_POINTER_FRESH_MS;
         if (systemPointerKnown && (!st.down || sysFresh)) {
@@ -526,6 +587,8 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         st.visible = true;
         st.lastTime = SystemClock.elapsedRealtime();
         recountActiveMice();
+        // 仅当按键状态或位置实际变化时才刷屏，避免重复坐标报文触发无效整帧重绘
+        return left != prevDown || st.x != prevX || st.y != prevY;
     }
 
     /** 只在渲染线程调用：某个来源消失，立即封掉它的线条与光标。 */
@@ -605,16 +668,28 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         }
     }
 
+    /** 取一帧 Surface 画布：API 26+ 用硬件画布，失败回退软件画布。 */
+    private Canvas lockSurfaceCanvas() {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            try {
+                Canvas hw = holder.lockHardwareCanvas();
+                if (hw != null) {
+                    return hw;
+                }
+            } catch (Throwable ignored) {
+                // 某些设备/窗口不支持硬件画布时回退
+            }
+        }
+        return holder.lockCanvas();
+    }
+
     private void postToSurface() {
         Canvas canvas = null;
         try {
-            canvas = holder.lockCanvas();
+            // 优先硬件画布（API 26+）：整帧位图贴屏走 GPU，比软件 lockCanvas 快一个量级
+            canvas = lockSurfaceCanvas();
             if (canvas != null && backBuffer != null) {
-                CanvasStyle style = canvasStyle;
-                canvas.drawColor(style.backgroundColor());
-                if (style.hasGrid()) {
-                    drawGrid(canvas);
-                }
+                // 离屏位图已含底色与网格，这里只做一次整帧贴图
                 canvas.drawBitmap(backBuffer, 0, 0, null);
                 // 光标只画在 Surface 上，不写入离屏 Bitmap，避免留下拖影；
                 // 悬停与按住期间只要系统箭头坐标仍在更新就跟随它；退回 HID 积分时显示在笔尖

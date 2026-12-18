@@ -6,7 +6,7 @@ class Stroke {
     final long key;
     final int sourceId;
     final int rawId;
-    final int color;
+    int color;
     float lastX;
     float lastY;
     long lastSeen;

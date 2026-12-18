@@ -383,6 +383,11 @@ public class HidrawAutoReader implements HidInputReader {
         sp.events = (short) OsConstants.POLLIN;
         int errors = 0;
         long lastMonitorLog = 0;
+        // 单节点读循环：适度提高线程优先级，减少调度抖动带来的输入延迟
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+        } catch (Throwable ignored) {
+        }
 
         while (running && src.alive) {
             sp.revents = 0;
@@ -418,10 +423,9 @@ public class HidrawAutoReader implements HidInputReader {
                 errors = 0;
                 src.reports.incrementAndGet();
                 reportCount.incrementAndGet();
-                String hex = HidReportParser.toHex(buffer, Math.min(len, 16));
-                lastHex = entry.nodeName() + " " + hex;
-
+                // 热路径优化：不再每包生成十六进制字符串（toHex 会分配对象），仅调试/异常时按需格式化
                 if (src.kind == KIND_UNKNOWN) {
+                    String hex = HidReportParser.toHex(buffer, Math.min(len, 16));
                     src.kind = classifyByFrame(buffer, len);
                     if (src.kind == KIND_LIDAR) {
                         parser.configure(DevicePrefs.Mode.LIDAR, false);
@@ -434,12 +438,14 @@ public class HidrawAutoReader implements HidInputReader {
                 }
 
                 if (src.kind == KIND_LIDAR || src.kind == KIND_MOUSE) {
+                    lastHex = entry.nodeName() + " " + HidReportParser.toHex(buffer, Math.min(len, 16));
                     frameCount.addAndGet(parser.feed(buffer, len));
                 } else {
                     long now = SystemClock.elapsedRealtime();
                     if (now - lastMonitorLog >= 1000) {
                         lastMonitorLog = now;
-                        Log.d(TAG, "monitor " + entry.nodeName() + " len=" + len + " hex=" + hex);
+                        Log.d(TAG, "monitor " + entry.nodeName() + " len=" + len
+                                + " hex=" + HidReportParser.toHex(buffer, Math.min(len, 16)));
                     }
                 }
             } else if (len < 0) {
