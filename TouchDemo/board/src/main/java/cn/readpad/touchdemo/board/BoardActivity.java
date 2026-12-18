@@ -31,7 +31,6 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.Locale;
 
-import cn.readpad.touchdemo.R;
 import cn.readpad.touchdemo.core.BackButton;
 import cn.readpad.touchdemo.core.BackButtonView;
 import cn.readpad.touchdemo.core.DevicePrefs;
@@ -40,10 +39,12 @@ import cn.readpad.touchdemo.core.HidrawAutoReader;
 import cn.readpad.touchdemo.core.TouchPoint;
 
 public class BoardActivity extends Activity implements HidInputReader.Callback {
-    private static final String TAG = "DrawBoard";
-    // 与应用 ID 保持一致，README 中的调试广播命令按 cn.readpad.whiteboard 下发
-    private static final String ACTION_DEBUG_HEX = "cn.readpad.touchdemo.DEBUG_HEX";
-    private static final String ACTION_DEBUG_SELFTEST = "cn.readpad.touchdemo.DEBUG_SELFTEST";
+    private static final String TAG = "TouchDemo";
+    // 调试广播 action 按宿主应用 ID 生成（cn.readpad.touchdemo.* 或 cn.readpad.whiteboard.*）
+    private String actionDebugHex;
+    private String actionDebugSelftest;
+    /** 是否显示左上角返回按钮，由宿主 App 的 board_show_back 资源决定。 */
+    private boolean showBack;
 
     private static final String AUTO_DEVICE_LABEL = "自动识别所有 HID";
 
@@ -196,7 +197,7 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (ACTION_DEBUG_HEX.equals(action)) {
+            if (actionDebugHex.equals(action)) {
                 byte[] data = parseHex(intent.getStringExtra("hex"));
                 String source = intent.getStringExtra("source");
                 String modeName = intent.getStringExtra("mode");
@@ -217,7 +218,7 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
                 } else {
                     Log.w(TAG, "DEBUG_HEX bad hex");
                 }
-            } else if (ACTION_DEBUG_SELFTEST.equals(action)) {
+            } else if (actionDebugSelftest.equals(action)) {
                 int seconds = Math.max(1, Math.min(intent.getIntExtra("seconds", 6), 120));
                 int rate = Math.max(1, Math.min(intent.getIntExtra("fps", 50), 200));
                 String sourceA = intent.getStringExtra("source");
@@ -239,6 +240,9 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemUi();
 
+        actionDebugHex = getPackageName() + ".DEBUG_HEX";
+        actionDebugSelftest = getPackageName() + ".DEBUG_SELFTEST";
+        showBack = getResources().getBoolean(R.bool.board_show_back);
         loadUiPrefs();
 
         int pad = dp(16);
@@ -302,7 +306,7 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
 
         // 顶部居中只显示标题，颜色随画布明暗自适应
         titleView = new TextView(this);
-        titleView.setText("画板");
+        titleView.setText(R.string.board_title);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         titleView.setLetterSpacing(0.04f);
         titleView.setClickable(false);
@@ -316,14 +320,16 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         tp.setMargins(dp(16), dp(18), dp(16), dp(16));
         root.addView(title, tp);
 
-        // 左上角统一返回按钮
-        backButton = new BackButtonView(this, new Runnable() {
-            @Override
-            public void run() {
-                exitBoard();
-            }
-        });
-        root.addView(backButton, BackButton.layoutParams(this));
+        // 左上角统一返回按钮（独立画板无上级页面时由 board_show_back 关闭）
+        if (showBack) {
+            backButton = new BackButtonView(this, new Runnable() {
+                @Override
+                public void run() {
+                    exitBoard();
+                }
+            });
+            root.addView(backButton, BackButton.layoutParams(this));
+        }
 
         // 右上角工具：画布/颜色/粗细三个下拉列表 + 清屏，遥控器与鼠标（含电视原生指针）均可操作
         toolbar = new LinearLayout(this);
@@ -939,19 +945,21 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         if (drawView == null) {
             return;
         }
-        // 左上角返回按钮优先响应，落在按钮上的按压不画到画布上
-        int r = backTouch.onTouchPoint(point, drawView.getWidth(), drawView.getHeight());
-        if (r == BackButton.PRESSED) {
-            handler.post(new Runnable() {
-                @Override
-                public void run() {
-                    exitBoard();
-                }
-            });
-            return;
-        }
-        if (r == BackButton.HOLDING) {
-            return;
+        if (showBack) {
+            // 左上角返回按钮优先响应，落在按钮上的按压不画到画布上
+            int r = backTouch.onTouchPoint(point, drawView.getWidth(), drawView.getHeight());
+            if (r == BackButton.PRESSED) {
+                handler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        exitBoard();
+                    }
+                });
+                return;
+            }
+            if (r == BackButton.HOLDING) {
+                return;
+            }
         }
         drawView.addPoint(point);
     }
@@ -999,8 +1007,8 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
 
     private void registerDebugReceiver() {
         IntentFilter filter = new IntentFilter();
-        filter.addAction(ACTION_DEBUG_HEX);
-        filter.addAction(ACTION_DEBUG_SELFTEST);
+        filter.addAction(actionDebugHex);
+        filter.addAction(actionDebugSelftest);
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(debugReceiver, filter, Context.RECEIVER_EXPORTED);
         } else {

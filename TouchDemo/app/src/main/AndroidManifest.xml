@@ -36,12 +36,7 @@
                 android:resource="@xml/usb_device_filter" />
         </activity>
 
-        <!-- 画板模块 -->
-        <activity
-            android:name=".board.BoardActivity"
-            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
-            android:exported="false"
-            android:screenOrientation="landscape" />
+        <!-- 画板模块的 BoardActivity 由 board 库清单合并声明 -->
 
         <!-- 游戏模块：游戏列表（打地鼠等） -->
         <activity

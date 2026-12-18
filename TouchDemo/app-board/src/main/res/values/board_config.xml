@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 独立画板 APK 的标题与旧版一致，且没有可返回的上级页面，不显示返回按钮 -->
+    <string name="board_title">hid多点画板</string>
+    <bool name="board_show_back">false</bool>
+</resources>

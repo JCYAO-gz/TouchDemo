@@ -77,47 +77,58 @@ adb shell "am broadcast -a cn.readpad.touchdemo.DEBUG_SELFTEST --ei seconds 6 --
 环境：JDK 17、Android SDK（compileSdk 34）、Gradle 7.3.3 / AGP 7.2.1。
 
 ```bash
-# 构建 Debug APK
-gradle -p TouchDemo assembleDebug
+# 构建综合演示 APK（:app）
+gradle -p TouchDemo :app:assembleDebug
+# 输出：TouchDemo/app/build/outputs/apk/debug/app-debug.apk
 
-# 输出路径
-# TouchDemo/app/build/outputs/apk/debug/app-debug.apk
+# 构建精简独立画板 APK（:app-board，包名 cn.readpad.whiteboard）
+gradle -p TouchDemo :app-board:assembleDebug
+# 输出：TouchDemo/app-board/build/outputs/apk/debug/app-board-debug.apk
 
 # 安装到设备
 adb install -r TouchDemo/app/build/outputs/apk/debug/app-debug.apk
+adb install -r TouchDemo/app-board/build/outputs/apk/debug/app-board-debug.apk
 
-# 启动主页
+# 启动主页 / 独立画板
 adb shell am start -n cn.readpad.touchdemo/.MainActivity
+adb shell am start -n cn.readpad.whiteboard/cn.readpad.touchdemo.board.BoardActivity
 ```
 
+### 精简独立画板 APK
+
+`app-board` 是只依赖 `:board`（含 `:core`）的薄壳应用，仅打包画板页面与图标资源（约 100 KB），用于电视侧边栏「画板」入口（硬编码包名 `cn.readpad.whiteboard`）或单独安装。与主 App 共用同一份画板代码，差异通过资源覆盖实现：标题为「hid多点画板」、不显示左上角返回按钮、调试广播为 `cn.readpad.whiteboard.DEBUG_HEX` / `.DEBUG_SELFTEST`。
 ## 版本发布
 
 历史发布版本保存在 `release/` 目录，按版本号分目录存放：
 
 | 版本 | 版本号 | 安装包 | 说明 |
 | --- | --- | --- | --- |
-| v1.0 | 1 / 1.0 | [release/v1.0/TouchDemo-v1.0.apk](release/v1.0/TouchDemo-v1.0.apk) | 首个正式发布版本：画板、游戏（拼音闯关 / 数学天平 / 打地鼠）、视频控制、PPT 控制；统一左上角返回按钮。 |
+| v1.0 | 1 / 1.0 | [release/v1.0/TouchDemo-v1.0.apk](release/v1.0/TouchDemo-v1.0.apk) | 综合演示版：画板、游戏（拼音闯关 / 数学天平 / 打地鼠）、视频控制、PPT 控制；统一左上角返回按钮。 |
+| v1.0 | 1 / 1.0 | [release/v1.0/hidDrawboard-v1.0.apk](release/v1.0/hidDrawboard-v1.0.apk) | 精简独立画板（包名 `cn.readpad.whiteboard`），由 `:core` + `:board` + `:app-board` 构建，代码与主 App 画板共享。 |
 
 发布新版本时：
 
-1. 更新 `TouchDemo/app/build.gradle` 中的 `versionCode` 与 `versionName`；
-2. 构建 APK 并复制为 `release/v<版本>/TouchDemo-v<版本>.apk`；
+1. 更新 `TouchDemo/app/build.gradle` 与 `TouchDemo/app-board/build.gradle` 中的 `versionCode` 与 `versionName`；
+2. 构建 APK 并复制为 `release/v<版本>/TouchDemo-v<版本>.apk` 与 `release/v<版本>/hidDrawboard-v<版本>.apk`；
 3. 更新本文件「版本发布」表格与图片，提交并推送到远程仓库。
 
 ## 目录结构
 
 ```
-TouchDemo/                         Android 工程
-  app/src/main/java/cn/readpad/touchdemo/
+TouchDemo/                         Android 多模块工程
+  settings.gradle                  include ':core', ':board', ':app', ':app-board'
+  core/                            共享库：HID 读取、报文解析、设备识别、统一返回按钮、调试注入
+  board/                           共享库：画板（BoardActivity / DrawView / Stroke / CanvasStyle）
+  app/                             综合演示应用（cn.readpad.touchdemo）
     MainActivity.java              主页（2×2 功能卡片）
-    core/                          HID 读取、报文解析、设备识别、统一返回按钮、调试注入
-    board/                         画板模块
     game/                          游戏模块（打地鼠 / 拼音闯关 / 数学天平）
     video/                         视频控制模块
     ppt/                           PPT 控制模块
+  app-board/                       精简独立画板壳应用（cn.readpad.whiteboard，仅依赖 core + board）
 docs/
   images/                          README 展示示意图
   make_readme_imgs.py              示意图生成脚本（Python + Pillow）
 release/
-  v1.0/TouchDemo-v1.0.apk          v1.0 发布安装包
+  v1.0/TouchDemo-v1.0.apk          v1.0 综合演示安装包
+  v1.0/hidDrawboard-v1.0.apk       v1.0 精简独立画板安装包
 ```

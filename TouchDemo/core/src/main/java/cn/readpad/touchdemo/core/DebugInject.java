@@ -12,17 +12,24 @@ import android.util.Log;
 
 /**
  * 调试广播：无雷达硬件时通过 adb 注入原始 HID 报文或合成触点，验证各模块。
+ * 广播 action 按调用方应用 ID 生成（&lt;packageName&gt;.DEBUG_HEX / .DEBUG_SELFTEST）：
  *   am broadcast -a cn.readpad.touchdemo.DEBUG_HEX --es hex "01..." [--es source s1] [--es mode lidar]
  *   am broadcast -a cn.readpad.touchdemo.DEBUG_SELFTEST --ei seconds 6 [--ei fps 50]
  */
 public final class DebugInject {
     private static final String TAG = "TouchDemo";
-    public static final String ACTION_DEBUG_HEX = "cn.readpad.touchdemo.DEBUG_HEX";
-    public static final String ACTION_DEBUG_SELFTEST = "cn.readpad.touchdemo.DEBUG_SELFTEST";
 
     private static volatile HidInputReader reader;
 
     private DebugInject() {
+    }
+
+    public static String debugHexAction(Context context) {
+        return context.getPackageName() + ".DEBUG_HEX";
+    }
+
+    public static String debugSelftestAction(Context context) {
+        return context.getPackageName() + ".DEBUG_SELFTEST";
     }
 
     public static void setReader(HidInputReader r) {
@@ -34,6 +41,8 @@ public final class DebugInject {
         // 只认注册时所属 Activity 的 reader：返回栈中已停止的旧页面仍会收到广播，
         // 但它们的 reader 已不是当前 reader，直接忽略，避免一次广播被重复注入。
         final HidInputReader myReader = reader;
+        final String actionHex = debugHexAction(context);
+        final String actionSelftest = debugSelftestAction(context);
         BroadcastReceiver receiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent intent) {
@@ -42,7 +51,7 @@ public final class DebugInject {
                 if (r == null || r != myReader) {
                     return;
                 }
-                if (ACTION_DEBUG_HEX.equals(action)) {
+                if (actionHex.equals(action)) {
                     byte[] data = parseHex(intent.getStringExtra("hex"));
                     String source = intent.getStringExtra("source");
                     String modeName = intent.getStringExtra("mode");
@@ -60,7 +69,7 @@ public final class DebugInject {
                     } else {
                         Log.w(TAG, "DEBUG_HEX bad hex");
                     }
-                } else if (ACTION_DEBUG_SELFTEST.equals(action)) {
+                } else if (actionSelftest.equals(action)) {
                     int seconds = Math.max(1, Math.min(intent.getIntExtra("seconds", 6), 120));
                     int rate = Math.max(1, Math.min(intent.getIntExtra("fps", 50), 200));
                     String sourceA = intent.getStringExtra("source");
@@ -80,8 +89,8 @@ public final class DebugInject {
             }
         };
         IntentFilter filter = new IntentFilter();
-        filter.addAction(ACTION_DEBUG_HEX);
-        filter.addAction(ACTION_DEBUG_SELFTEST);
+        filter.addAction(actionHex);
+        filter.addAction(actionSelftest);
         if (Build.VERSION.SDK_INT >= 33) {
             context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
         } else {

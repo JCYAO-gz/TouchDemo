@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 画板页顶部标题，独立画板壳 App 可覆盖 -->
+    <string name="board_title">画板</string>
+    <!-- 是否显示左上角返回按钮，独立画板壳 App 覆盖为 false -->
+    <bool name="board_show_back">true</bool>
+</resources>
