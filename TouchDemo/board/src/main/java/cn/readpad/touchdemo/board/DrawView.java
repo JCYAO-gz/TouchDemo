@@ -511,18 +511,23 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     }
 
     /**
-     * 只在渲染线程调用：把画布底色（与网格）铺到离屏层。
-     * 这样每帧只需贴一张位图，不再每帧叠画底色和 1080p 虚线网格，
-     * 减少合成耗时、降低绘制延迟；画布样式切换由 forceRepaint 触发重铺。
+     * 只在渲染线程调用：把离屏层清空为“透明底笔迹层”。
+     * 画布底色与网格在 postToSurface 时铺到 Surface（软件/硬件画布一致），
+     * 这样清屏/切画布样式不会出现底色缺失，也不会把底色/网格写死在离屏层里。
      */
     private void resetBackBuffer() {
         if (backCanvas == null) {
             return;
         }
+        backCanvas.drawColor(0, PorterDuff.Mode.CLEAR);
+    }
+
+    /** 只在渲染线程调用：按当前画布样式铺底色与网格到目标画布。 */
+    private void drawCanvasBackground(Canvas canvas) {
         CanvasStyle style = canvasStyle;
-        backCanvas.drawColor(style.backgroundColor());
+        canvas.drawColor(style.backgroundColor());
         if (style.hasGrid()) {
-            drawGrid(backCanvas);
+            drawGrid(canvas);
         }
     }
 
@@ -801,7 +806,8 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             // 优先硬件画布（API 26+）：整帧位图贴屏走 GPU，比软件 lockCanvas 快一个量级
             canvas = lockSurfaceCanvas();
             if (canvas != null && backBuffer != null) {
-                // 离屏位图已含底色与网格，这里只做一次整帧贴图
+                // 先铺不透明底色与网格，再贴透明底笔迹层：软件/硬件画布都要先铺底再贴图
+                drawCanvasBackground(canvas);
                 canvas.drawBitmap(backBuffer, 0, 0, null);
                 // 预测尾迹只画在 Surface 上，不写入离屏位图
                 predictionOnScreen = drawPredictions(canvas);
