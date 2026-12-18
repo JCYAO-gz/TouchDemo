@@ -3,7 +3,7 @@
 Android TV 多点触控综合演示应用：通过 HID 雷达 / 触控设备读取原始触点，展示**画板、游戏、视频控制、PPT 控制**四大模块。
 
 - 包名：`cn.readpad.touchdemo`
-- 当前版本：**v1.0**（`versionCode 1`）
+- 当前版本：**v1.1**（`versionCode 2`）
 - 技术栈：纯 Java 自绘 UI（无 AndroidX），`minSdk 21` / `targetSdk 34`
 - 适配：横屏 Android TV（1920×1080），同时支持遥控器按键与鼠标兜底操作
 
@@ -103,8 +103,10 @@ adb shell am start -n cn.readpad.whiteboard/cn.readpad.touchdemo.board.BoardActi
 
 | 版本 | 版本号 | 安装包 | 说明 |
 | --- | --- | --- | --- |
-| v1.0 | 1 / 1.0 | [release/v1.0/TouchDemo-v1.0.apk](release/v1.0/TouchDemo-v1.0.apk) | 综合演示版：画板、游戏（拼音闯关 / 数学天平 / 打地鼠）、视频控制、PPT 控制；统一左上角返回按钮。 |
-| v1.0 | 1 / 1.0 | [release/v1.0/hidDrawboard-v1.0.apk](release/v1.0/hidDrawboard-v1.0.apk) | 精简独立画板（包名 `cn.readpad.whiteboard`），由 `:core` + `:board` + `:app-board` 构建，代码与主 App 画板共享。 |
+| v1.0 | 1 / 1.0 | [release/v1.0/TouchDemo-v1.0.apk](release/v1.0/TouchDemo-v1.0.apk) | 首个正式发布版本：画板、游戏（拼音闯关 / 数学天平 / 打地鼠）、视频控制、PPT 控制；统一左上角返回按钮。 |
+| v1.0 | 1 / 1.0 | [release/v1.0/hidDrawboard-v1.0.apk](release/v1.0/hidDrawboard-v1.0.apk) | 精简独立画板（包名 `cn.readpad.whiteboard`）。 |
+| v1.1 | 2 / 1.1 | [release/v1.1/TouchDemo-v1.1.apk](release/v1.1/TouchDemo-v1.1.apk) | 工程重构为多模块（`core` / `board` / `app` / `app-board`），画板代码由两个 APK 共享；功能与 v1.0 一致。 |
+| v1.1 | 2 / 1.1 | [release/v1.1/hidDrawboard-v1.1.apk](release/v1.1/hidDrawboard-v1.1.apk) | 重构后首次由 TouchDemo 仓库构建的精简独立画板（约 104 KB）。 |
 
 发布新版本时：
 
@@ -129,6 +131,7 @@ docs/
   images/                          README 展示示意图
   make_readme_imgs.py              示意图生成脚本（Python + Pillow）
 release/
-  v1.0/TouchDemo-v1.0.apk          v1.0 综合演示安装包
-  v1.0/hidDrawboard-v1.0.apk       v1.0 精简独立画板安装包
+  v1.0/                            首个正式发布版本安装包
+  v1.1/TouchDemo-v1.1.apk          v1.1 综合演示安装包
+  v1.1/hidDrawboard-v1.1.apk       v1.1 精简独立画板安装包
 ```
