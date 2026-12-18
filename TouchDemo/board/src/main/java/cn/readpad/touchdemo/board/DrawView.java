@@ -117,6 +117,8 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile int inkColor = 0xFFFFFFFF;
     /** 加速算法开关：硬件加速（GPU 画布贴屏）与轨迹预测（Surface 叠加预测尾迹）。 */
     private volatile boolean hwAccelEnabled = true;
+    /** 切换硬件加速时：Surface 销毁后重新显示 View，让 Surface 按新的画布模式重建。 */
+    private volatile boolean recreateSurfaceOnDestroy;
     private volatile boolean predictEnabled;
     /** 请求重刷一帧 Surface（不清空离屏笔画），例如关闭预测后清除残留尾迹。 */
     private volatile boolean surfaceRefresh;
@@ -210,10 +212,20 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             return;
         }
         hwAccelEnabled = enabled;
-        synchronized (lock) {
-            lock.notifyAll();
-        }
         Log.i(TAG, "hw accel " + (enabled ? "on" : "off"));
+        // 同一个 Surface 只能以硬件画布或软件画布之一连接，运行时直接混用会报
+        // BufferQueue already connected 导致锁画布失败；所以切换开关后重建 Surface
+        if (running) {
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    if (running) {
+                        recreateSurfaceOnDestroy = true;
+                        setVisibility(INVISIBLE);
+                    }
+                }
+            });
+        }
     }
 
     /** 主线程调用：开关轨迹预测（在 Surface 上叠加沿速度外推的预测尾迹，不写入离屏笔画）。 */
@@ -298,6 +310,7 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceCreated(SurfaceHolder h) {
+        Log.i(TAG, "surface created");
         forceRepaint = true;
         startRenderThread();
     }
@@ -315,7 +328,34 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceDestroyed(SurfaceHolder h) {
+        Log.i(TAG, "surface destroyed");
         stopRenderThread();
+        if (recreateSurfaceOnDestroy) {
+            recreateSurfaceOnDestroy = false;
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    // 重建 Surface：新的 surfaceCreated 会按当前加速开关建立画布连接
+                    if (getWindowToken() != null) {
+                        setVisibility(VISIBLE);
+                    }
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        // 页面销毁时才释放离屏位图；开关硬件加速引起的 Surface 短暂重建会保留已有笔迹
+        stopRenderThread();
+        synchronized (lock) {
+            if (backBuffer != null) {
+                backBuffer.recycle();
+                backBuffer = null;
+                backCanvas = null;
+            }
+        }
     }
 
     private void startRenderThread() {
@@ -346,11 +386,7 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             mice.clear();
             activeTouchCount = 0;
             activeMouseCount = 0;
-            if (backBuffer != null) {
-                backBuffer.recycle();
-                backBuffer = null;
-                backCanvas = null;
-            }
+            // 离屏笔迹层跨 Surface 重建保留，仅在页面销毁（分离窗口）时释放
         }
     }
 
@@ -399,13 +435,11 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             if (strokePaint.getColor() != inkColor) {
                 strokePaint.setColor(inkColor);
             }
-            boolean cleared = false;
             if (haveWork) {
                 for (Object item : batch) {
                     if (item == CLEAR) {
-                        // 离屏层同时保存背景与笔迹：清屏即按当前画布样式重铺背景
+                        // 清空笔迹层（底色与网格在贴屏时按当前画布样式绘制）
                         resetBackBuffer();
-                        cleared = true;
                         active.clear();
                         mice.clear();
                         activeTouchCount = 0;
@@ -430,11 +464,7 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             }
             if (forceRepaint) {
                 forceRepaint = false;
-                // 画布样式切换 / 窗口尺寸变化：离屏层按当前样式重铺底色与网格；
-                // 本批已执行过清屏（已按新样式重铺）则不重复铺
-                if (!cleared) {
-                    resetBackBuffer();
-                }
+                // Surface 重建 / 尺寸变化：重刷一帧到 Surface，离屏笔迹层保留
                 dirty = true;
             }
             if (pointerChanged) {
