@@ -15,8 +15,8 @@ class Stroke {
     float vy;
 
     /**
-     * 用最新真实点更新平滑速度：对相邻两点的瞬时速度做指数平滑（α=0.35），
-     * 过滤雷达报文的坐标抖动；停顿（位移为 0）时速度自然衰减。
+     * 用最新真实点更新平滑速度：对相邻两点的瞬时速度做指数平滑（α=0.5），
+     * 过滤雷达报文的坐标抖动，同时跟得上转向；停顿（位移为 0）时速度自然衰减。
      */
     void updateMotion(float x, float y, long now) {
         long dt = now - lastSeen;
@@ -27,8 +27,8 @@ class Stroke {
         float stepDt = Math.min(dt, 100);
         float ivx = (x - lastX) / stepDt;
         float ivy = (y - lastY) / stepDt;
-        vx = vx * 0.65f + ivx * 0.35f;
-        vy = vy * 0.65f + ivy * 0.35f;
+        vx = vx * 0.5f + ivx * 0.5f;
+        vy = vy * 0.5f + ivy * 0.5f;
     }
 
     Stroke(long key, int sourceId, int rawId, int color) {

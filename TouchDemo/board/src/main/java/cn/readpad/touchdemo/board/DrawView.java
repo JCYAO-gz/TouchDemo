@@ -34,10 +34,12 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     /** 按住期间系统坐标超过该时长未更新，视为系统不再投递移动，退回 HID 积分。 */
     private static final long SYSTEM_POINTER_FRESH_MS = 250;
     /** 轨迹预测：沿平滑速度外推的时长（毫秒）、尾迹保留时长（毫秒）、最小速度（px/ms）与最大外推距离（px）。 */
-    private static final float PREDICT_HORIZON_MS = 30f;
-    private static final long PREDICT_SHOW_MS = 75;
+    private static final float PREDICT_HORIZON_MS = 60f;
+    private static final long PREDICT_SHOW_MS = 150;
     private static final float PREDICT_MIN_SPEED = 0.03f;
-    private static final float PREDICT_MAX_PX = 84f;
+    private static final float PREDICT_MAX_PX = 120f;
+    /** 预测尾迹分段数：由近端（接近墨色）到远端（渐淡）逐段衰减 alpha。 */
+    private static final int PREDICT_SEGMENTS = 6;
 
     /** 画板背景网格：9×9 虚线格，每格中心标注序号 0–80（行优先）。 */
     private static final int GRID_CELLS = 9;
@@ -776,8 +778,8 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     /**
      * 只在渲染线程调用：在 Surface 上（离屏层之上）画轨迹预测尾迹。
      * 依据每条活动笔画平滑后的速度，从最后已知点沿速度方向外推 PREDICT_HORIZON_MS，
-     * 只画在 Surface 上、不写入离屏笔画，下一批真实报文到达时自然被真实轨迹取代。
-     * 返回本帧是否画了预测尾迹。
+     * 分段由浓到淡绘制（像笔迹自然向前延伸），只画在 Surface 上、不写入离屏笔画，
+     * 下一批真实报文到达时自然被真实轨迹取代。返回本帧是否画了预测尾迹。
      */
     private boolean drawPredictions(Canvas canvas) {
         if (!predictEnabled || active.isEmpty()) {
@@ -787,7 +789,8 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         boolean drawn = false;
         float r = Math.max(3f, strokeWidthPx / 2f);
         for (Stroke s : active.values()) {
-            if (now - s.lastSeen > PREDICT_SHOW_MS) {
+            long ageMs = now - s.lastSeen;
+            if (ageMs > PREDICT_SHOW_MS) {
                 continue;
             }
             float speed = (float) Math.hypot(s.vx, s.vy);
@@ -801,22 +804,32 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
                 float k = PREDICT_MAX_PX / dist;
                 dx *= k;
                 dy *= k;
-                dist = PREDICT_MAX_PX;
             }
-            float ex = clampX(s.lastX + dx);
-            float ey = clampY(s.lastY + dy);
-            // 尾迹随距上次真实点的时间渐隐，避免松手/停顿后残留
-            float age = (now - s.lastSeen) / (float) PREDICT_SHOW_MS;
-            float alpha = Math.max(0f, 0.5f * (1f - age));
-            if (alpha <= 0.02f) {
+            // 尾迹随距上次真实点的时间渐隐；新报文到达前保持足够醒目，避免一闪而过
+            float freshness = 1f - ageMs / (float) PREDICT_SHOW_MS;
+            float startAlpha = 0.85f * freshness;
+            if (startAlpha <= 0.02f) {
                 continue;
             }
-            int a = Math.round(alpha * 255f);
-            int baseColor = (s.color & 0x00FFFFFF) | (a << 24);
-            strokePaint.setColor(baseColor);
-            canvas.drawLine(s.lastX, s.lastY, ex, ey, strokePaint);
-            dotPaint.setColor(baseColor);
-            canvas.drawCircle(ex, ey, r * 0.8f, dotPaint);
+            int rgb = s.color & 0x00FFFFFF;
+            float px = s.lastX;
+            float py = s.lastY;
+            for (int i = 1; i <= PREDICT_SEGMENTS; i++) {
+                float t = i / (float) PREDICT_SEGMENTS;
+                float nx = clampX(s.lastX + dx * t);
+                float ny = clampY(s.lastY + dy * t);
+                // 近端接近墨色，越往笔尖越淡
+                float segAlpha = startAlpha * (1f - 0.75f * ((i - 0.5f) / PREDICT_SEGMENTS));
+                int color = rgb | (Math.round(segAlpha * 255f) << 24);
+                strokePaint.setColor(color);
+                canvas.drawLine(px, py, nx, ny, strokePaint);
+                if (i == PREDICT_SEGMENTS) {
+                    dotPaint.setColor(color);
+                    canvas.drawCircle(nx, ny, Math.max(2f, r * 0.75f), dotPaint);
+                }
+                px = nx;
+                py = ny;
+            }
             drawn = true;
         }
         return drawn;
