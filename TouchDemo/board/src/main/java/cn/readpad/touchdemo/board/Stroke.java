@@ -10,6 +10,26 @@ class Stroke {
     float lastX;
     float lastY;
     long lastSeen;
+    /** 平滑后的速度（px/ms），用于轨迹预测外推。 */
+    float vx;
+    float vy;
+
+    /**
+     * 用最新真实点更新平滑速度：对相邻两点的瞬时速度做指数平滑（α=0.35），
+     * 过滤雷达报文的坐标抖动；停顿（位移为 0）时速度自然衰减。
+     */
+    void updateMotion(float x, float y, long now) {
+        long dt = now - lastSeen;
+        if (dt <= 0) {
+            return;
+        }
+        // 限制单步时间上限，避免长时间停顿后恢复时的瞬时速度异常放大
+        float stepDt = Math.min(dt, 100);
+        float ivx = (x - lastX) / stepDt;
+        float ivy = (y - lastY) / stepDt;
+        vx = vx * 0.65f + ivx * 0.35f;
+        vy = vy * 0.65f + ivy * 0.35f;
+    }
 
     Stroke(long key, int sourceId, int rawId, int color) {
         this.key = key;

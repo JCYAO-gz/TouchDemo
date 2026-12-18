@@ -48,12 +48,13 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
 
     private static final String AUTO_DEVICE_LABEL = "自动识别所有 HID";
 
-    /** 工具栏顺序：画布、颜色、粗细三个下拉列表，其后清屏。 */
+    /** 工具栏顺序：画布、颜色、粗细三个下拉列表，加速算法开关，其后清屏。 */
     private static final int TOOL_CANVAS = 0;
     private static final int TOOL_COLOR = 1;
     private static final int TOOL_WIDTH = 2;
-    private static final int TOOL_CLEAR = 3;
-    private static final int TOOL_COUNT = 4;
+    private static final int TOOL_ACCEL = 3;
+    private static final int TOOL_CLEAR = 4;
+    private static final int TOOL_COUNT = 5;
 
     private static final String PREF_UI = "board_ui";
     /** 旧版网格开关布尔值，仅用于迁移到画布选择。 */
@@ -61,9 +62,17 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
     private static final String PREF_CANVAS = "canvas_style";
     private static final String PREF_INK = "ink_color";
     private static final String PREF_WIDTH_DP = "stroke_width_dp";
+    private static final String PREF_HW_ACCEL = "hw_accel";
+    private static final String PREF_PREDICT = "trajectory_predict";
+
+    /** 加速算法开关项：与下拉列表行顺序一致。 */
+    private static final int ACCEL_HW = 0;
+    private static final int ACCEL_PREDICT = 1;
 
     /** 颜色下拉：名称与色值一一对应。 */
     private static final String[] COLOR_LABELS = {"白", "黑", "红", "蓝"};
+    /** 加速算法下拉：两个可独立开关的算法。 */
+    private static final String[] ACCEL_LABELS = {"硬件加速", "轨迹预测"};
     private static final int[] COLOR_VALUES = {
             0xFFFFFFFF, 0xFF000000, 0xFFFF3B30, 0xFF1E88E5
     };
@@ -86,6 +95,9 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
     private CanvasStyle canvasStyle = CanvasStyle.GRID;
     private int inkColor = 0xFFFFFFFF;
     private int strokeWidthDp = 3;
+    /** 加速算法开关：硬件加速（默认开）与轨迹预测（默认关）。 */
+    private boolean hwAccelEnabled = true;
+    private boolean predictEnabled = false;
     private HidInputReader reader;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -349,6 +361,10 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         toolButtons[TOOL_WIDTH].setOnClickListener(v -> onToolClicked(TOOL_WIDTH));
         toolbar.addView(toolButtons[TOOL_WIDTH], toolLp());
 
+        toolButtons[TOOL_ACCEL] = makeToolButton("");
+        toolButtons[TOOL_ACCEL].setOnClickListener(v -> onToolClicked(TOOL_ACCEL));
+        toolbar.addView(toolButtons[TOOL_ACCEL], toolLp());
+
         toolButtons[TOOL_CLEAR] = makeToolButton("清屏");
         toolButtons[TOOL_CLEAR].setOnClickListener(v -> onToolClicked(TOOL_CLEAR));
         LinearLayout.LayoutParams clearLp = toolLp();
@@ -369,6 +385,8 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         drawView.setCanvasStyle(canvasStyle);
         drawView.setInkColor(inkColor);
         drawView.setStrokeWidthPx(Math.max(2, dp(strokeWidthDp)));
+        drawView.setHwAccelEnabled(hwAccelEnabled);
+        drawView.setPredictEnabled(predictEnabled);
         updateToolbarTheme();
         updateToolbarVisual();
 
@@ -479,6 +497,19 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
                 list.addView(row);
                 dropdownRows.add(row);
             }
+        } else if (tool == TOOL_ACCEL) {
+            dropdownHighlight = ACCEL_HW;
+            for (int i = 0; i < ACCEL_LABELS.length; i++) {
+                final int idx = i;
+                LinearLayout row = makeDropdownRow(accelRowLabel(i), accelStateDot(i));
+                row.setOnClickListener(v -> toggleAccel(idx));
+                list.addView(row);
+                dropdownRows.add(row);
+            }
+        }
+        // 有多个可切换项的下拉窗口按内容加宽，避免“硬件加速：开”等文案被截断
+        if (tool == TOOL_ACCEL || tool == TOOL_COLOR) {
+            list.setMinimumWidth(dp(190));
         }
         if (dropdownRows.isEmpty()) {
             dropdownTool = -1;
@@ -570,6 +601,52 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size, Gravity.CENTER);
         wrap.addView(dot, lp);
         return wrap;
+    }
+
+    /** 加速算法开关项：开启为绿点，关闭为灰点。 */
+    private View accelStateDot(int index) {
+        boolean on = index == ACCEL_HW ? hwAccelEnabled : predictEnabled;
+        View dot = new View(this);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setShape(GradientDrawable.OVAL);
+        shape.setColor(on ? 0xFF43D17A : 0xFF5E7286);
+        dot.setBackground(shape);
+        return dot;
+    }
+
+    private String accelRowLabel(int index) {
+        boolean on = index == ACCEL_HW ? hwAccelEnabled : predictEnabled;
+        return ACCEL_LABELS[index] + "：" + (on ? "开" : "关");
+    }
+
+    private void toggleAccel(int index) {
+        if (index == ACCEL_HW) {
+            hwAccelEnabled = !hwAccelEnabled;
+            if (drawView != null) {
+                drawView.setHwAccelEnabled(hwAccelEnabled);
+            }
+        } else if (index == ACCEL_PREDICT) {
+            predictEnabled = !predictEnabled;
+            if (drawView != null) {
+                drawView.setPredictEnabled(predictEnabled);
+            }
+        }
+        saveUiPrefs();
+        dismissDropdown();
+        updateToolButtonLabels();
+    }
+
+    private String accelSummary() {
+        if (hwAccelEnabled && predictEnabled) {
+            return "硬件+预测";
+        }
+        if (hwAccelEnabled) {
+            return "硬件加速";
+        }
+        if (predictEnabled) {
+            return "轨迹预测";
+        }
+        return "关闭";
     }
 
     private void selectCanvas(int index) {
@@ -666,6 +743,9 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         if (toolButtons[TOOL_WIDTH] != null) {
             toolButtons[TOOL_WIDTH].setText("粗细: " + WIDTH_LABELS[selectedWidthIndex()] + " ▾");
         }
+        if (toolButtons[TOOL_ACCEL] != null) {
+            toolButtons[TOOL_ACCEL].setText("加速: " + accelSummary() + " ▾");
+        }
     }
 
     private String colorLabel() {
@@ -682,6 +762,8 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
         }
         inkColor = sp.getInt(PREF_INK, 0xFFFFFFFF);
         strokeWidthDp = sp.getInt(PREF_WIDTH_DP, 3);
+        hwAccelEnabled = sp.getBoolean(PREF_HW_ACCEL, true);
+        predictEnabled = sp.getBoolean(PREF_PREDICT, false);
     }
 
     private void saveUiPrefs() {
@@ -689,6 +771,8 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
                 .putString(PREF_CANVAS, canvasStyle.key)
                 .putInt(PREF_INK, inkColor)
                 .putInt(PREF_WIDTH_DP, strokeWidthDp)
+                .putBoolean(PREF_HW_ACCEL, hwAccelEnabled)
+                .putBoolean(PREF_PREDICT, predictEnabled)
                 .apply();
     }
 
@@ -911,6 +995,8 @@ public class BoardActivity extends Activity implements HidInputReader.Callback {
             selectColor(index);
         } else if (dropdownTool == TOOL_WIDTH) {
             selectWidth(index);
+        } else if (dropdownTool == TOOL_ACCEL) {
+            toggleAccel(index);
         } else {
             dismissDropdown();
         }

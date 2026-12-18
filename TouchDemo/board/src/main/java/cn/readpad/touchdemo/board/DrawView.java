@@ -33,6 +33,11 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     private static final float MOUSE_SCALE = 1.0f;
     /** 按住期间系统坐标超过该时长未更新，视为系统不再投递移动，退回 HID 积分。 */
     private static final long SYSTEM_POINTER_FRESH_MS = 250;
+    /** 轨迹预测：沿平滑速度外推的时长（毫秒）、尾迹保留时长（毫秒）、最小速度（px/ms）与最大外推距离（px）。 */
+    private static final float PREDICT_HORIZON_MS = 30f;
+    private static final long PREDICT_SHOW_MS = 75;
+    private static final float PREDICT_MIN_SPEED = 0.03f;
+    private static final float PREDICT_MAX_PX = 84f;
 
     /** 画板背景网格：9×9 虚线格，每格中心标注序号 0–80（行优先）。 */
     private static final int GRID_CELLS = 9;
@@ -110,6 +115,13 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile int requestedStrokeWidthPx;
     /** 当前墨色；画布切换后仍需重新应用笔宽，统一走 inkColor。 */
     private volatile int inkColor = 0xFFFFFFFF;
+    /** 加速算法开关：硬件加速（GPU 画布贴屏）与轨迹预测（Surface 叠加预测尾迹）。 */
+    private volatile boolean hwAccelEnabled = true;
+    private volatile boolean predictEnabled;
+    /** 请求重刷一帧 Surface（不清空离屏笔画），例如关闭预测后清除残留尾迹。 */
+    private volatile boolean surfaceRefresh;
+    /** 上一帧是否在 Surface 上画了预测尾迹，只由渲染线程访问；用于尾迹过期后清掉残余画面。 */
+    private boolean predictionOnScreen;
     /** 系统箭头位置（View 坐标），只由 UI 线程写、渲染线程读；用于让十字光标跟随系统指针。 */
     private volatile float systemPointerX;
     private volatile float systemPointerY;
@@ -190,6 +202,32 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             lock.notifyAll();
         }
         Log.i(TAG, "ink color #" + Integer.toHexString(color));
+    }
+
+    /** 主线程调用：开关硬件加速（API 26+ 用硬件画布贴屏，关闭后退回软件画布）。 */
+    public void setHwAccelEnabled(boolean enabled) {
+        if (hwAccelEnabled == enabled) {
+            return;
+        }
+        hwAccelEnabled = enabled;
+        synchronized (lock) {
+            lock.notifyAll();
+        }
+        Log.i(TAG, "hw accel " + (enabled ? "on" : "off"));
+    }
+
+    /** 主线程调用：开关轨迹预测（在 Surface 上叠加沿速度外推的预测尾迹，不写入离屏笔画）。 */
+    public void setPredictEnabled(boolean enabled) {
+        if (predictEnabled == enabled) {
+            return;
+        }
+        predictEnabled = enabled;
+        // 关闭时立即重刷一帧，清掉 Surface 上残留的预测尾迹
+        surfaceRefresh = true;
+        synchronized (lock) {
+            lock.notifyAll();
+        }
+        Log.i(TAG, "trajectory predict " + (enabled ? "on" : "off"));
     }
 
     /** USB 读线程调用：提交一个触点。 */
@@ -413,6 +451,22 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
                     dirty = true;
                 }
             }
+            if (surfaceRefresh) {
+                surfaceRefresh = false;
+                dirty = true;
+            }
+            if (predictEnabled) {
+                // 有正在书写且仍有速度的轨迹、且尾迹尚未过期时需要刷帧
+                for (Stroke s : active.values()) {
+                    if ((s.vx != 0f || s.vy != 0f) && now - s.lastSeen <= PREDICT_SHOW_MS) {
+                        dirty = true;
+                        break;
+                    }
+                }
+            } else if (predictionOnScreen) {
+                // 预测已关闭或全部尾迹过期：重刷一帧清掉 Surface 上残留的预测尾迹
+                dirty = true;
+            }
             if (dirty) {
                 long drawStart = SystemClock.elapsedRealtime();
                 postToSurface();
@@ -513,6 +567,7 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             if (x != s.lastX || y != s.lastY) {
                 backCanvas.drawLine(s.lastX, s.lastY, x, y, strokePaint);
             }
+            s.updateMotion(x, y, now);
             s.lastX = x;
             s.lastY = y;
             s.lastSeen = now;
@@ -668,9 +723,9 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         }
     }
 
-    /** 取一帧 Surface 画布：API 26+ 用硬件画布，失败回退软件画布。 */
+    /** 取一帧 Surface 画布：硬件加速开启且 API 26+ 时用硬件画布，失败回退软件画布。 */
     private Canvas lockSurfaceCanvas() {
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
+        if (hwAccelEnabled && android.os.Build.VERSION.SDK_INT >= 26) {
             try {
                 Canvas hw = holder.lockHardwareCanvas();
                 if (hw != null) {
@@ -683,6 +738,63 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         return holder.lockCanvas();
     }
 
+    /**
+     * 只在渲染线程调用：在 Surface 上（离屏层之上）画轨迹预测尾迹。
+     * 依据每条活动笔画平滑后的速度，从最后已知点沿速度方向外推 PREDICT_HORIZON_MS，
+     * 只画在 Surface 上、不写入离屏笔画，下一批真实报文到达时自然被真实轨迹取代。
+     * 返回本帧是否画了预测尾迹。
+     */
+    private boolean drawPredictions(Canvas canvas) {
+        if (!predictEnabled || active.isEmpty()) {
+            return false;
+        }
+        long now = SystemClock.elapsedRealtime();
+        boolean drawn = false;
+        float r = Math.max(3f, strokeWidthPx / 2f);
+        for (Stroke s : active.values()) {
+            if (now - s.lastSeen > PREDICT_SHOW_MS) {
+                continue;
+            }
+            float speed = (float) Math.hypot(s.vx, s.vy);
+            if (speed < PREDICT_MIN_SPEED) {
+                continue;
+            }
+            float dx = s.vx * PREDICT_HORIZON_MS;
+            float dy = s.vy * PREDICT_HORIZON_MS;
+            float dist = (float) Math.hypot(dx, dy);
+            if (dist > PREDICT_MAX_PX) {
+                float k = PREDICT_MAX_PX / dist;
+                dx *= k;
+                dy *= k;
+                dist = PREDICT_MAX_PX;
+            }
+            float ex = clampX(s.lastX + dx);
+            float ey = clampY(s.lastY + dy);
+            // 尾迹随距上次真实点的时间渐隐，避免松手/停顿后残留
+            float age = (now - s.lastSeen) / (float) PREDICT_SHOW_MS;
+            float alpha = Math.max(0f, 0.5f * (1f - age));
+            if (alpha <= 0.02f) {
+                continue;
+            }
+            int a = Math.round(alpha * 255f);
+            int baseColor = (s.color & 0x00FFFFFF) | (a << 24);
+            strokePaint.setColor(baseColor);
+            canvas.drawLine(s.lastX, s.lastY, ex, ey, strokePaint);
+            dotPaint.setColor(baseColor);
+            canvas.drawCircle(ex, ey, r * 0.8f, dotPaint);
+            drawn = true;
+        }
+        return drawn;
+    }
+
+    private float clampX(float x) {
+        return Math.max(0f, Math.min(viewW - 1f, x));
+    }
+
+    private float clampY(float y) {
+        return Math.max(0f, Math.min(viewH - 1f, y));
+    }
+
     private void postToSurface() {
         Canvas canvas = null;
         try {
@@ -691,6 +803,12 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             if (canvas != null && backBuffer != null) {
                 // 离屏位图已含底色与网格，这里只做一次整帧贴图
                 canvas.drawBitmap(backBuffer, 0, 0, null);
+                // 预测尾迹只画在 Surface 上，不写入离屏位图
+                predictionOnScreen = drawPredictions(canvas);
+                // 预测尾迹会改写 strokePaint 颜色，下一帧按当前墨色恢复
+                if (strokePaint.getColor() != inkColor) {
+                    strokePaint.setColor(inkColor);
+                }
                 // 光标只画在 Surface 上，不写入离屏 Bitmap，避免留下拖影；
                 // 悬停与按住期间只要系统箭头坐标仍在更新就跟随它；退回 HID 积分时显示在笔尖
                 float r = Math.max(6f, strokeWidthPx * 0.9f);
