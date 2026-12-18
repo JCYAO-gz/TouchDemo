@@ -38,8 +38,10 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     private static final long PREDICT_SHOW_MS = 150;
     private static final float PREDICT_MIN_SPEED = 0.03f;
     private static final float PREDICT_MAX_PX = 120f;
-    /** 预测尾迹分段数：由近端（接近墨色）到远端（渐淡）逐段衰减 alpha。 */
+    /** 预测尾迹分段数：由近端到远端逐段衰减 alpha。 */
     private static final int PREDICT_SEGMENTS = 6;
+    /** 预测点/尾迹统一用黄色绘制，与真实雷达点（画板墨色）区分开。 */
+    private static final int PREDICT_COLOR = 0xFFFFD400;
 
     /** 画板背景网格：9×9 虚线格，每格中心标注序号 0–80（行优先）。 */
     private static final int GRID_CELLS = 9;
@@ -778,8 +780,8 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     /**
      * 只在渲染线程调用：在 Surface 上（离屏层之上）画轨迹预测尾迹。
      * 依据每条活动笔画平滑后的速度，从最后已知点沿速度方向外推 PREDICT_HORIZON_MS，
-     * 分段由浓到淡绘制（像笔迹自然向前延伸），只画在 Surface 上、不写入离屏笔画，
-     * 下一批真实报文到达时自然被真实轨迹取代。返回本帧是否画了预测尾迹。
+     * 预测点统一用黄色分段由浓到淡绘制，真实雷达点仍用画板墨色；只画在 Surface 上、
+     * 不写入离屏笔画，下一批真实报文到达时自然被真实轨迹取代。返回本帧是否画了预测尾迹。
      */
     private boolean drawPredictions(Canvas canvas) {
         if (!predictEnabled || active.isEmpty()) {
@@ -811,14 +813,14 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             if (startAlpha <= 0.02f) {
                 continue;
             }
-            int rgb = s.color & 0x00FFFFFF;
+            int rgb = PREDICT_COLOR & 0x00FFFFFF;
             float px = s.lastX;
             float py = s.lastY;
             for (int i = 1; i <= PREDICT_SEGMENTS; i++) {
                 float t = i / (float) PREDICT_SEGMENTS;
                 float nx = clampX(s.lastX + dx * t);
                 float ny = clampY(s.lastY + dy * t);
-                // 近端接近墨色，越往笔尖越淡
+                // 近端较实，越往笔尖越淡
                 float segAlpha = startAlpha * (1f - 0.75f * ((i - 0.5f) / PREDICT_SEGMENTS));
                 int color = rgb | (Math.round(segAlpha * 255f) << 24);
                 strokePaint.setColor(color);
