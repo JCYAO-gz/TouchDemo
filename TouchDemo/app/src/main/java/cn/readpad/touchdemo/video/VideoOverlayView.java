@@ -11,7 +11,8 @@ import java.util.Locale;
 
 /**
  * 视频控制层：叠加在 SurfaceView 之上，绘制进度条、播放状态、音量条与动作提示。
- * 不接收任何系统触摸事件（控制由下方按钮条 + HID 触点/遥控器驱动）。
+ * 不接收任何系统触摸事件：下方按钮条由 HID 触点/遥控器驱动；
+ * 进度条拖动由 Activity 用 HID 触点调用 {@link #hitProgress} / {@link #seekMsAt} 完成。
  */
 public class VideoOverlayView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -27,6 +28,7 @@ public class VideoOverlayView extends View {
     private volatile int volumeMax = 15;
     private volatile long volumeAt;
     private volatile String errorText;
+    private volatile boolean dragging;
 
     public VideoOverlayView(Context context) {
         super(context);
@@ -68,6 +70,43 @@ public class VideoOverlayView extends View {
         invalidate();
     }
 
+    /** 拖动进度条中：显示滑块，并让进度条跟随手指位置（位置由 setPosition 更新）。 */
+    public void setDragging(boolean v) {
+        if (dragging == v) {
+            return;
+        }
+        dragging = v;
+        invalidate();
+    }
+
+    /** 进度条（含上下触摸容差区）命中判断，坐标为 View 局部坐标。 */
+    public boolean hitProgress(float x, float y) {
+        float w = getWidth();
+        float h = getHeight();
+        if (w <= 0 || h <= 0 || durationMs <= 0) {
+            return false;
+        }
+        float d = getResources().getDisplayMetrics().density;
+        float margin = w * 0.04f;
+        float barY = h - 46 * d;
+        float barH = 8 * d;
+        float pad = 22 * d;
+        return x >= margin - pad && x <= w - margin + pad
+                && y >= barY - pad && y <= barY + barH + pad;
+    }
+
+    /** 局部横坐标 x 对应的目标播放位置（毫秒），超出进度条范围时夹到两端。 */
+    public int seekMsAt(float x) {
+        float w = getWidth();
+        if (w <= 0 || durationMs <= 0) {
+            return 0;
+        }
+        float margin = w * 0.04f;
+        float ratio = (x - margin) / Math.max(1f, w - 2 * margin);
+        ratio = Math.max(0f, Math.min(1f, ratio));
+        return Math.round(ratio * durationMs);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
@@ -107,6 +146,16 @@ public class VideoOverlayView extends View {
         rect.set(margin, barY, margin + (w - 2 * margin) * ratio, barY + barH);
         paint.setColor(0xFF4FC3F7);
         canvas.drawRoundRect(rect, barH / 2f, barH / 2f, paint);
+        if (dragging) {
+            // 拖动滑块
+            float tx = margin + (w - 2 * margin) * ratio;
+            float ty = barY + barH / 2f;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawCircle(tx, ty, barH * 1.6f, paint);
+            paint.setColor(0xFF4FC3F7);
+            canvas.drawCircle(tx, ty, barH * 0.9f, paint);
+        }
 
         paint.setColor(0xCCFFFFFF);
         paint.setTextSize(14 * d);

@@ -6,7 +6,6 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
@@ -130,25 +129,19 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
         int p = slideView.getPage();
         if (p < SlideView.PAGE_COUNT - 1) {
             slideView.setPage(p + 1);
-            slideView.showToast("下一页");
         } else {
             slideView.setEnded(true);
-            slideView.showToast("放映结束");
         }
     }
 
     private void prevPage() {
         if (slideView.isEnded()) {
             slideView.setEnded(false);
-            slideView.showToast("继续放映");
             return;
         }
         int p = slideView.getPage();
         if (p > 0) {
             slideView.setPage(p - 1);
-            slideView.showToast("上一页");
-        } else {
-            slideView.showToast("已是第一页");
         }
     }
 
@@ -157,7 +150,6 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
         slideView.setBlack(false);
         slideView.setThumbsVisible(false);
         slideView.setPage(0);
-        slideView.showToast("重新开始");
     }
 
     private void handleTap(float nx, float ny) {
@@ -169,7 +161,6 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
         }
         if (slideView.isBlack()) {
             slideView.setBlack(false);
-            slideView.showToast("恢复显示");
             return;
         }
         if (slideView.isThumbsVisible()) {
@@ -179,7 +170,6 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
                 slideView.setEnded(false);
                 slideView.setPage(idx);
                 slideView.setThumbsVisible(false);
-                slideView.showToast("第 " + (idx + 1) + " 页");
             } else {
                 slideView.setThumbsVisible(false);
             }
@@ -191,7 +181,6 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
         }
         if (ny > 0.88f && nx < 0.5f) {
             slideView.setEnded(true);
-            slideView.showToast("放映结束");
             return;
         }
         if (ny > 0.88f) {
@@ -200,7 +189,6 @@ public class PptActivity extends Activity implements HidInputReader.Callback {
         }
         if (ny < 0.10f) {
             slideView.setThumbsVisible(true);
-            slideView.showToast("缩略图");
             return;
         }
         if (nx < 0.5f) {

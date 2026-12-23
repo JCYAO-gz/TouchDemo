@@ -26,8 +26,10 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import cn.readpad.touchdemo.core.BackButton;
 import cn.readpad.touchdemo.core.BackButtonView;
@@ -39,7 +41,8 @@ import cn.readpad.touchdemo.core.TouchPoint;
 /**
  * 视频控制模块：最简本地播放器（MediaPlayer + SurfaceView），
  * 上方视频区域 + 下方一行操作按钮（快退 / 播放暂停 / 快进 / 音量- / 音量+）。
- * 按钮既可用遥控器焦点操作，也可用雷达 HID 触点直接点按（按住可连发）。
+ * 按钮既可用遥控器焦点操作，也可用雷达 HID 触点直接点按（按住可连发）；
+ * 视频区底部进度条支持 HID 触点按住拖动定位（松开后 seek）。
  */
 public class VideoActivity extends Activity implements HidInputReader.Callback, SurfaceHolder.Callback {
     private static final String TAG = "TouchDemo";
@@ -81,6 +84,10 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
     private BroadcastReceiver debugReceiver;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<Long, Ctrl> activeHolds = new HashMap<>();
+    /** 正在拖动进度条的触点 key。 */
+    private final Set<Long> seekKeys = new HashSet<>();
+    private boolean seeking;
+    private int seekTargetMs;
 
     private long lastFrameCount;
     private long lastStatsTime;
@@ -487,6 +494,11 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             c.view.setPressed(false);
         }
         activeHolds.clear();
+        seekKeys.clear();
+        if (seeking) {
+            seeking = false;
+            overlay.setDragging(false);
+        }
     }
 
     /** 定时刷新进度、处理按住连发。 */
@@ -500,7 +512,9 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             }
             if (player != null && prepared) {
                 try {
-                    overlay.setPosition(player.getCurrentPosition(), durationMs);
+                    if (!seeking) {
+                        overlay.setPosition(player.getCurrentPosition(), durationMs);
+                    }
                 } catch (Exception ignored) {
                 }
                 if (!isPlaying()) {
@@ -575,6 +589,14 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         }
         long key = p.strokeKey();
         if (p.state == 0) {
+            if (seekKeys.remove(key)) {
+                if (seekKeys.isEmpty() && seeking) {
+                    seeking = false;
+                    overlay.setDragging(false);
+                    performSeek(seekTargetMs);
+                }
+                return;
+            }
             Ctrl c = activeHolds.remove(key);
             if (c != null) {
                 c.held = false;
@@ -582,14 +604,27 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
             }
             return;
         }
-        if (activeHolds.containsKey(key)) {
-            return; // 持续 DOWN 的后续点不重复触发
-        }
         float nx = Math.max(0f, Math.min(1f, p.rawX / (float) RAW_MAX));
         float ny = Math.max(0f, Math.min(1f, p.rawY / (float) RAW_MAX));
         int w = root.getWidth();
         int h = root.getHeight();
         if (w <= 0 || h <= 0) {
+            return;
+        }
+        // 进度条拖动中：持续跟随手指更新预览时间
+        if (seekKeys.contains(key)) {
+            updateSeekDrag(nx * w, ny * h);
+            return;
+        }
+        if (activeHolds.containsKey(key)) {
+            return; // 持续 DOWN 的后续点不重复触发
+        }
+        if (hitProgress(nx * w, ny * h)) {
+            seekKeys.add(key);
+            seeking = true;
+            overlay.setDragging(true);
+            updateSeekDrag(nx * w, ny * h);
+            Log.i(TAG, "seek drag start nx=" + nx + " ny=" + ny);
             return;
         }
         Ctrl hit = hitTest(nx * w, ny * h);
@@ -606,6 +641,42 @@ public class VideoActivity extends Activity implements HidInputReader.Callback, 
         activeHolds.put(key, hit);
         Log.i(TAG, "btn action=" + hit.action + " nx=" + nx + " ny=" + ny);
         performAction(hit.action, true);
+    }
+
+    /** 把 root 坐标换算成 overlay 局部坐标后，做进度条命中判断。 */
+    private boolean hitProgress(float x, float y) {
+        if (player == null || !prepared || durationMs <= 0) {
+            return false;
+        }
+        int[] rootLoc = new int[2];
+        int[] ovLoc = new int[2];
+        root.getLocationInWindow(rootLoc);
+        overlay.getLocationInWindow(ovLoc);
+        return overlay.hitProgress(x - (ovLoc[0] - rootLoc[0]), y - (ovLoc[1] - rootLoc[1]));
+    }
+
+    private void updateSeekDrag(float x, float y) {
+        int[] rootLoc = new int[2];
+        int[] ovLoc = new int[2];
+        root.getLocationInWindow(rootLoc);
+        overlay.getLocationInWindow(ovLoc);
+        seekTargetMs = overlay.seekMsAt(x - (ovLoc[0] - rootLoc[0]));
+        overlay.setPosition(seekTargetMs, durationMs);
+    }
+
+    private void performSeek(int targetMs) {
+        if (player == null || !prepared) {
+            return;
+        }
+        try {
+            int dur = durationMs > 0 ? durationMs : player.getDuration();
+            int target = Math.max(0, Math.min(dur, targetMs));
+            player.seekTo(target);
+            overlay.setPosition(target, dur);
+            Log.i(TAG, "seek to " + target + "ms / " + dur);
+        } catch (Exception e) {
+            Log.w(TAG, "seek failed", e);
+        }
     }
 
     @Override

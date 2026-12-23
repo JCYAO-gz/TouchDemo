@@ -7,14 +7,13 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
-import android.os.SystemClock;
 import android.view.View;
 
 import cn.readpad.touchdemo.core.BackButton;
 
 /**
  * PPT 控制模块的画面层：全部由 Canvas 代码绘制（约 10 页示例幻灯片），
- * 支持 缩略图条 / 结束放映 / 黑屏 / 操作提示 等状态显示。
+ * 支持 缩略图条 / 结束放映 / 黑屏 等状态显示。
  * 不接收系统触摸事件，由 PptActivity 的 HID 触点驱动。
  */
 public class SlideView extends View {
@@ -83,8 +82,6 @@ public class SlideView extends View {
     private volatile boolean ended = false;
     private volatile boolean black = false;
     private volatile boolean thumbsVisible = false;
-    private volatile String toast = "";
-    private volatile long toastAt;
 
     public SlideView(Context context) {
         super(context);
@@ -131,12 +128,6 @@ public class SlideView extends View {
         invalidate();
     }
 
-    public void showToast(String text) {
-        toast = text;
-        toastAt = SystemClock.elapsedRealtime();
-        invalidate();
-    }
-
     public void refresh() {
         invalidate();
     }
@@ -151,7 +142,6 @@ public class SlideView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
-        long now = SystemClock.elapsedRealtime();
 
         if (black) {
             paint.setShader(null);
@@ -233,19 +223,6 @@ public class SlideView extends View {
             paint.setColor(DIM);
             paint.setTextSize(h * 0.028f);
             canvas.drawText("共 " + PAGE_COUNT + " 页", w / 2f, h * 0.62f, paint);
-        }
-
-        // 动作提示
-        if (toast.length() > 0 && now - toastAt < 1100) {
-            float age = (now - toastAt) / 1100f;
-            int alpha = (int) (255 * Math.min(1f, (1f - age) * 2f));
-            paint.setShader(null);
-            paint.setStyle(Paint.Style.FILL);
-            paint.setTypeface(Typeface.DEFAULT_BOLD);
-            paint.setTextSize(h * 0.055f);
-            paint.setTextAlign(Paint.Align.CENTER);
-            paint.setColor((alpha << 24) | 0xFFFFFF);
-            canvas.drawText(toast, w / 2f, h * 0.5f, paint);
         }
 
         // 左上角统一返回按钮（叠在缩略图 / 结束遮罩之上）
@@ -343,6 +320,15 @@ public class SlideView extends View {
                 drawEndSlide(canvas, x, y, w, h);
                 break;
         }
+
+        // 页码：每页幻灯片底部居中
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setTypeface(Typeface.DEFAULT);
+        paint.setColor(0xB39FB3C4);
+        paint.setTextSize(h * 0.034f);
+        paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText((p + 1) + " / " + PAGE_COUNT, x + w / 2f, y + h * 0.965f, paint);
     }
 
     private void drawTitleSlide(Canvas canvas, float x, float y, float w, float h) {
