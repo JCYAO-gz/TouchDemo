@@ -35,4 +35,4 @@ git管理，我们一步一步实现每个模块，先实现个外壳只有2*2�
 远程仓库：https://github.com/JCYAO-gz/TouchDemo.git，
 readme新增一些图片展示，提交到远程
 
-参考D:\claude_session\触控功能综合演示app  图标演示，修改本项目图标也是蓝底，文字：简易画板
+视频功能、ppt功能，通过调用系统文件浏览器选择mp4文件、ppt文件

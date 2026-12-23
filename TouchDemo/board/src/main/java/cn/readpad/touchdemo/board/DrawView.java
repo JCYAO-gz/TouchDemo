@@ -33,14 +33,13 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     private static final float MOUSE_SCALE = 1.0f;
     /** 按住期间系统坐标超过该时长未更新，视为系统不再投递移动，退回 HID 积分。 */
     private static final long SYSTEM_POINTER_FRESH_MS = 250;
-    /** 轨迹预测：沿平滑速度外推的时长（毫秒）、尾迹保留时长（毫秒）、最小速度（px/ms）与最大外推距离（px）。 */
-    private static final float PREDICT_HORIZON_MS = 60f;
+    /** 轨迹预测：外推时长三档（毫秒）、尾迹保留时长（毫秒）、最小速度（px/ms）与最大外推速度（px/ms）。 */
+    private static final float PREDICT_HORIZON_WEAK_MS = 60f;
     private static final long PREDICT_SHOW_MS = 150;
     private static final float PREDICT_MIN_SPEED = 0.03f;
-    private static final float PREDICT_MAX_PX = 120f;
-    /** 预测尾迹分段数：由近端到远端逐段衰减 alpha。 */
-    private static final int PREDICT_SEGMENTS = 6;
-    /** 预测点/尾迹统一用黄色绘制，与真实雷达点（画板墨色）区分开。 */
+    /** 最大外推距离 = 外推时长 × 该速度上限，避免极快速度时预测射线过长。 */
+    private static final float PREDICT_MAX_SPEED = 2f;
+    /** 预测轨迹标识开启时用黄色绘制，与真实雷达点（画板墨色）区分开。 */
     private static final int PREDICT_COLOR = 0xFFFFD400;
 
     /** 画板背景网格：9×9 虚线格，每格中心标注序号 0–80（行优先）。 */
@@ -121,9 +120,13 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     private volatile int inkColor = 0xFFFFFFFF;
     /** 加速算法开关：硬件加速（GPU 画布贴屏）与轨迹预测（Surface 叠加预测尾迹）。 */
     private volatile boolean hwAccelEnabled = true;
+    /** 轨迹预测外推时长（毫秒）：弱 60 / 中 100 / 强 200，由界面档位设置。 */
+    private volatile float predictHorizonMs = PREDICT_HORIZON_WEAK_MS;
     /** 切换硬件加速时：Surface 销毁后重新显示 View，让 Surface 按新的画布模式重建。 */
     private volatile boolean recreateSurfaceOnDestroy;
     private volatile boolean predictEnabled;
+    /** 预测轨迹标识：开=用黄色特殊颜色区分，关=跟随画板当前墨色。 */
+    private volatile boolean predictColorMark = true;
     /** 请求重刷一帧 Surface（不清空离屏笔画），例如关闭预测后清除残留尾迹。 */
     private volatile boolean surfaceRefresh;
     /** 上一帧是否在 Surface 上画了预测尾迹，只由渲染线程访问；用于尾迹过期后清掉残余画面。 */
@@ -244,6 +247,34 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             lock.notifyAll();
         }
         Log.i(TAG, "trajectory predict " + (enabled ? "on" : "off"));
+    }
+
+    /** 主线程调用：设置轨迹预测外推时长（毫秒），弱 60 / 中 100 / 强 200 三档。 */
+    public void setPredictHorizonMs(float ms) {
+        ms = Math.max(20f, Math.min(400f, ms));
+        if (predictHorizonMs == ms) {
+            return;
+        }
+        predictHorizonMs = ms;
+        // 立即重刷一帧，让新的外推长度马上生效
+        surfaceRefresh = true;
+        synchronized (lock) {
+            lock.notifyAll();
+        }
+        Log.i(TAG, "trajectory horizon " + Math.round(ms) + "ms");
+    }
+
+    /** 主线程调用：设置预测轨迹是否用特殊颜色（黄色）标识；关闭时预测轨迹跟随画板墨色。 */
+    public void setPredictColorMark(boolean mark) {
+        if (predictColorMark == mark) {
+            return;
+        }
+        predictColorMark = mark;
+        surfaceRefresh = true;
+        synchronized (lock) {
+            lock.notifyAll();
+        }
+        Log.i(TAG, "trajectory color mark " + (mark ? "on" : "off"));
     }
 
     /** USB 读线程调用：提交一个触点。 */
@@ -779,9 +810,10 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
 
     /**
      * 只在渲染线程调用：在 Surface 上（离屏层之上）画轨迹预测尾迹。
-     * 依据每条活动笔画平滑后的速度，从最后已知点沿速度方向外推 PREDICT_HORIZON_MS，
-     * 预测点统一用黄色分段由浓到淡绘制，真实雷达点仍用画板墨色；只画在 Surface 上、
-     * 不写入离屏笔画，下一批真实报文到达时自然被真实轨迹取代。返回本帧是否画了预测尾迹。
+     * 依据每条活动笔画平滑后的速度，从最后已知点沿速度方向外推 predictHorizonMs，
+     * 用与真实书写相同的笔宽/圆头画笔实色绘制（按「预测轨迹标识」开关决定用黄色或画板墨色），
+     * 像笔尖继续正常书写一段；真实雷达点仍用画板墨色。只画在 Surface 上、不写入离屏笔画，
+     * 下一批真实报文到达时自然被真实轨迹取代；仅在尾迹即将过期时短暂淡出。返回本帧是否画了预测尾迹。
      */
     private boolean drawPredictions(Canvas canvas) {
         if (!predictEnabled || active.isEmpty()) {
@@ -789,7 +821,6 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         }
         long now = SystemClock.elapsedRealtime();
         boolean drawn = false;
-        float r = Math.max(3f, strokeWidthPx / 2f);
         for (Stroke s : active.values()) {
             long ageMs = now - s.lastSeen;
             if (ageMs > PREDICT_SHOW_MS) {
@@ -799,39 +830,31 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
             if (speed < PREDICT_MIN_SPEED) {
                 continue;
             }
-            float dx = s.vx * PREDICT_HORIZON_MS;
-            float dy = s.vy * PREDICT_HORIZON_MS;
+            float horizon = predictHorizonMs;
+            float dx = s.vx * horizon;
+            float dy = s.vy * horizon;
             float dist = (float) Math.hypot(dx, dy);
-            if (dist > PREDICT_MAX_PX) {
-                float k = PREDICT_MAX_PX / dist;
+            float maxPx = horizon * PREDICT_MAX_SPEED;
+            if (dist > maxPx) {
+                float k = maxPx / dist;
                 dx *= k;
                 dy *= k;
             }
-            // 尾迹随距上次真实点的时间渐隐；新报文到达前保持足够醒目，避免一闪而过
+            // 新报文持续到来期间保持与真实笔迹一致的不透明实色；
+            // 只在尾迹接近过期（最后 25% 时间）时淡出，避免停笔时预测段突兀消失
             float freshness = 1f - ageMs / (float) PREDICT_SHOW_MS;
-            float startAlpha = 0.85f * freshness;
-            if (startAlpha <= 0.02f) {
+            float fade = Math.min(1f, freshness / 0.25f);
+            if (fade <= 0.02f) {
                 continue;
             }
-            int rgb = PREDICT_COLOR & 0x00FFFFFF;
-            float px = s.lastX;
-            float py = s.lastY;
-            for (int i = 1; i <= PREDICT_SEGMENTS; i++) {
-                float t = i / (float) PREDICT_SEGMENTS;
-                float nx = clampX(s.lastX + dx * t);
-                float ny = clampY(s.lastY + dy * t);
-                // 近端较实，越往笔尖越淡
-                float segAlpha = startAlpha * (1f - 0.75f * ((i - 0.5f) / PREDICT_SEGMENTS));
-                int color = rgb | (Math.round(segAlpha * 255f) << 24);
-                strokePaint.setColor(color);
-                canvas.drawLine(px, py, nx, ny, strokePaint);
-                if (i == PREDICT_SEGMENTS) {
-                    dotPaint.setColor(color);
-                    canvas.drawCircle(nx, ny, Math.max(2f, r * 0.75f), dotPaint);
-                }
-                px = nx;
-                py = ny;
-            }
+            // 预测轨迹标识开时用黄色，关时跟随该笔画的画板墨色
+            int rgb = (predictColorMark ? PREDICT_COLOR : s.color) & 0x00FFFFFF;
+            int color = rgb | (Math.round(fade * 255f) << 24);
+            float nx = clampX(s.lastX + dx);
+            float ny = clampY(s.lastY + dy);
+            strokePaint.setColor(color);
+            // 与真实笔画同一支圆头画笔（同笔宽），画成一整条实心笔迹而非渐淡射线
+            canvas.drawLine(s.lastX, s.lastY, nx, ny, strokePaint);
             drawn = true;
         }
         return drawn;
