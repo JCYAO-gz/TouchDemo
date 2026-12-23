@@ -411,9 +411,9 @@ for pts in strokes:
 # 左上返回按钮 + 顶部标题
 d = back_btn(im)
 ctext(d, (W / 2, 36), "画板", f(18), (204, 204, 204))
-# 右上工具栏：画布 / 颜色 / 粗细 三个下拉列表 + 清屏
+# 右上工具栏：画布 / 颜色 / 粗细 三个下拉列表 + 加速（弹出配置页）+ 清屏
 tool_bg = (51, 51, 51)          # 0x33FFFFFF 叠在黑底
-tools = ["画布: 网格 ▾", "颜色: 蓝 ▾", "粗细: 中 ▾", "清屏"]
+tools = ["画布: 网格 ▾", "颜色: 蓝 ▾", "粗细: 中 ▾", "加速: 硬件+预测", "清屏"]
 tool_widths = [d.textlength(t, font=f(15)) + 36 for t in tools]
 x = W - 24
 for t, tw in reversed(list(zip(tools, tool_widths))):

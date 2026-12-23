@@ -3,7 +3,7 @@
 Android TV 多点触控综合演示应用：通过 HID 雷达 / 触控设备读取原始触点，展示**画板、游戏、视频控制、PPT 控制**四大模块。
 
 - 包名：`cn.readpad.touchdemo`
-- 当前版本：**v1.1**（`versionCode 2`）
+- 当前版本：**v1.2**（`versionCode 3`）
 - 技术栈：纯 Java 自绘 UI（无 AndroidX），`minSdk 21` / `targetSdk 34`
 - 适配：横屏 Android TV（1920×1080），同时支持遥控器按键与鼠标兜底操作
 
@@ -19,7 +19,7 @@ Android TV 多点触控综合演示应用：通过 HID 雷达 / 触控设备读�
 
 ### 画板
 
-多点书写、颜色 / 粗细切换、白板 / 黑板 / 网格画布、一键清屏；左上角统一返回。
+多点书写、颜色 / 粗细切换、白板 / 黑板 / 网格画布、加速配置（硬件加速开关、轨迹预测强度关闭 / 弱 / 中 / 强、预测轨迹标识开关）、一键清屏；左上角统一返回。
 
 ![画板](docs/images/02-board.png)
 
@@ -43,7 +43,7 @@ Android TV 多点触控综合演示应用：通过 HID 雷达 / 触控设备读�
 
 | 模块 | 说明 |
 | --- | --- |
-| **画板** | 多点同时书写；右上角工具栏：画布（白板 / 黑板 / 网格）、颜色、粗细、清屏；实时显示识别到的设备与帧率。 |
+| **画板** | 多点同时书写；右上角工具栏：画布（白板 / 黑板 / 网格）、颜色、粗细、加速、清屏；「加速」弹出配置页：硬件加速开关、轨迹预测（预测强度：关闭 / 弱 / 中 / 强，对应外推 60 / 100 / 200ms；预测轨迹标识：开=黄色预测笔迹，关=跟随画板墨色）、返回；预测轨迹以与真实书写相同的笔宽实色绘制；实时显示识别到的设备与帧率。 |
 | **打地鼠** | 点触反应训练，先进入设置页选择难度（简单 / 普通 / 困难）与模式（单人模式 / 双人PK），一局 30 秒；对局中显示得分、倒计时、最高连击与命中率。 |
 | **拼音闯关** | 看汉字选声母、韵母拼出正确拼音（共 10 关）；答错可重试，顶部显示关卡进度与得分。 |
 | **数学天平** | 拖动下方数字到天平托盘使等式平衡（如 `4 + 3 = ?`，或 `? + ?` 双空）；开始页带玩法示意动画（`1 + 2` 拖入 `3` 出现笑脸）。 |
@@ -107,6 +107,8 @@ adb shell am start -n cn.readpad.whiteboard/cn.readpad.touchdemo.board.BoardActi
 | v1.0 | 1 / 1.0 | [release/v1.0/hidDrawboard-v1.0.apk](release/v1.0/hidDrawboard-v1.0.apk) | 精简独立画板（包名 `cn.readpad.whiteboard`）。 |
 | v1.1 | 2 / 1.1 | [release/v1.1/TouchDemo-v1.1.apk](release/v1.1/TouchDemo-v1.1.apk) | 工程重构为多模块（`core` / `board` / `app` / `app-board`），画板代码由两个 APK 共享；功能与 v1.0 一致。 |
 | v1.1 | 2 / 1.1 | [release/v1.1/hidDrawboard-v1.1.apk](release/v1.1/hidDrawboard-v1.1.apk) | 重构后首次由 TouchDemo 仓库构建的精简独立画板（约 104 KB）。 |
+| v1.2 | 3 / 1.2 | [release/v1.2/TouchDemo-v1.2.apk](release/v1.2/TouchDemo-v1.2.apk) | 画板新增加速配置页（硬件加速开关、轨迹预测强度关闭 / 弱 / 中 / 强、预测轨迹标识开关）；「加速」按钮改为弹出配置页；预测轨迹改为实心笔迹；共享画板代码同步更新。 |
+| v1.2 | 3 / 1.2 | [release/v1.2/hidDrawboard-v1.2.apk](release/v1.2/hidDrawboard-v1.2.apk) | 精简独立画板 v1.2，含加速配置页与实心预测笔迹。 |
 
 发布新版本时：
 
@@ -134,4 +136,6 @@ release/
   v1.0/                            首个正式发布版本安装包
   v1.1/TouchDemo-v1.1.apk          v1.1 综合演示安装包
   v1.1/hidDrawboard-v1.1.apk       v1.1 精简独立画板安装包
+  v1.2/TouchDemo-v1.2.apk          v1.2 综合演示安装包
+  v1.2/hidDrawboard-v1.2.apk       v1.2 精简独立画板安装包
 ```
