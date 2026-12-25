@@ -42,8 +42,7 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
     /** 预测轨迹标识开启时用黄色绘制，与真实雷达点（画板墨色）区分开。 */
     private static final int PREDICT_COLOR = 0xFFFFD400;
 
-    /** 画板背景网格：9×9 虚线格，每格中心标注序号 0–80（行优先）。 */
-    private static final int GRID_CELLS = 9;
+    /** 画板背景网格：9×9 虚线格（每格中心标注序号 0–80）；网格29×29 在左边标行号、下边标列号（均从 0 开始）。 */
     private static final int GRID_COLOR = 0x33FFFFFF;
     private static final int GRID_LABEL_COLOR = 0x4DFFFFFF;
 
@@ -592,7 +591,7 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         CanvasStyle style = canvasStyle;
         canvas.drawColor(style.backgroundColor());
         if (style.hasGrid()) {
-            drawGrid(canvas);
+            drawGrid(canvas, style);
         }
     }
 
@@ -766,30 +765,62 @@ public class DrawView extends SurfaceView implements SurfaceHolder.Callback {
         activeTouchCount = active.size();
     }
 
-    /** 只在渲染线程调用：把 9×9 虚线网格画在 Surface 上，位于轨迹层之下。 */
-    private void drawGrid(Canvas canvas) {
+    /** 只在渲染线程调用：把虚线网格画在 Surface 上，位于轨迹层之下。 */
+    private void drawGrid(Canvas canvas, CanvasStyle style) {
         int w = viewW;
         int h = viewH;
         if (w <= 0 || h <= 0) {
             return;
         }
-        for (int i = 0; i <= GRID_CELLS; i++) {
-            float x = w * i / (float) GRID_CELLS;
-            float y = h * i / (float) GRID_CELLS;
+        int cells = style.gridCells();
+        if (style.gridCellNumbers()) {
+            // 9×9 网格：10 条线围成 9×9 格，每个格子中心标注序号 0–80，行优先
+            for (int i = 0; i <= cells; i++) {
+                float x = w * i / (float) cells;
+                float y = h * i / (float) cells;
+                canvas.drawLine(x, 0, x, h, gridPaint);
+                canvas.drawLine(0, y, w, y, gridPaint);
+            }
+            float cellW = w / (float) cells;
+            float cellH = h / (float) cells;
+            float baseY = cellH / 2f - (gridLabelPaint.descent() + gridLabelPaint.ascent()) / 2f;
+            for (int row = 0; row < cells; row++) {
+                for (int col = 0; col < cells; col++) {
+                    int index = row * cells + col;
+                    float cx = cellW * (col + 0.5f);
+                    float cy = cellH * row + baseY;
+                    canvas.drawText(Integer.toString(index), cx, cy, gridLabelPaint);
+                }
+            }
+            return;
+        }
+        // 网格29×29：从左/上边线到右/下边线总共 29 条线（含首尾贴边线），线距 = 宽/28、高/28；
+        // 不显示格子中间数字，左边每行标行号、下边每列标列号（均从 0 开始，与线一一对应）
+        int lines = cells;
+        int spans = lines - 1;
+        float gapX = w / (float) spans;
+        float gapY = h / (float) spans;
+        for (int i = 0; i < lines; i++) {
+            float x = gapX * i;
+            float y = gapY * i;
             canvas.drawLine(x, 0, x, h, gridPaint);
             canvas.drawLine(0, y, w, y, gridPaint);
         }
-        // 每个格子中心标注序号 0–80，行优先
-        float cellW = w / (float) GRID_CELLS;
-        float cellH = h / (float) GRID_CELLS;
-        float baseY = cellH / 2f - (gridLabelPaint.descent() + gridLabelPaint.ascent()) / 2f;
-        for (int row = 0; row < GRID_CELLS; row++) {
-            for (int col = 0; col < GRID_CELLS; col++) {
-                int index = row * GRID_CELLS + col;
-                float cx = cellW * (col + 0.5f);
-                float cy = cellH * row + baseY;
-                canvas.drawText(Integer.toString(index), cx, cy, gridLabelPaint);
-            }
+        float ascent = -gridLabelPaint.ascent();
+        float descent = gridLabelPaint.descent();
+        float textHalf = (ascent + descent) / 2f;
+        gridLabelPaint.setTextAlign(Paint.Align.LEFT);
+        for (int row = 0; row < lines; row++) {
+            // 行号：垂直线居中于对应横线，首尾钳制在屏幕内，避免 0/28 被裁掉一半
+            float cy = Math.max(textHalf, Math.min(h - textHalf, gapY * row));
+            float baseY = cy - (descent + gridLabelPaint.ascent()) / 2f;
+            canvas.drawText(Integer.toString(row), 2f, baseY, gridLabelPaint);
+        }
+        gridLabelPaint.setTextAlign(Paint.Align.CENTER);
+        float colBaseY = h - 2f - descent;
+        for (int col = 0; col < lines; col++) {
+            float cx = Math.max(textHalf, Math.min(w - textHalf, gapX * col));
+            canvas.drawText(Integer.toString(col), cx, colBaseY, gridLabelPaint);
         }
     }
 
